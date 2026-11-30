@@ -1,31 +1,53 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { 
-  Search, 
-  Filter, 
-  Grid3X3, 
-  Layers, 
-  Calendar, 
-  RotateCcw, 
-  Sparkles,
-  SlidersHorizontal,
-  BellRing,
-  Building2
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Search,
+  Settings2
 } from 'lucide-react';
 import Header from './components/Header';
-import AdminMetrics from './components/AdminMetrics';
+import LeftSidebar from './components/LeftSidebar';
+import RightSidebar from './components/RightSidebar';
 import WarningBanner from './components/WarningBanner';
 import RoomCard from './components/RoomCard';
 import FloorPlanView from './components/FloorPlanView';
 import TimelineView from './components/TimelineView';
-import BookingModal from './components/BookingModal';
 import RoomDetailsModal from './components/RoomDetailsModal';
-import SelectRoomModal from './components/SelectRoomModal';
-import EditBookingModal from './components/EditBookingModal';
+import CalendarSettingsModal from './components/CalendarSettingsModal';
 import Toast from './components/Toast';
 import LoginView from './components/LoginView';
-import { generateInitialRooms } from './data/initialRooms';
-import { getRoomTimeDetails, formatTimeDisplay } from './utils/timeUtils';
+import LaunchpadLogo from './components/LaunchpadLogo';
+import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
+import {
+  fetchRoomsFromDb,
+  createRoomInDb,
+  updateRoomInDb,
+  deleteRoomFromDb,
+  fetchAppSettingsFromDb,
+  saveAppSettingsToDb,
+  fetchRoomHistoryFromDb,
+  recordCompletedRentalsToDb
+} from './services/roomService';
+import { getRoomTimeDetails } from './utils/timeUtils';
+import {
+  fetchRoomCalendarEvents,
+  syncRoomStateWithTime,
+  toLocalDateString,
+  parseLocalDateString
+} from './utils/calendarUtils';
 import { soundAlerts } from './utils/sound';
+
+function formatSupabaseUser(user) {
+  if (!user) return null;
+  const email = user.email || '';
+  const displayName = user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0] || 'Staff';
+  const role = user.user_metadata?.role || 'Staff';
+  return {
+    id: user.id,
+    email,
+    name: displayName,
+    role,
+    avatar: displayName.charAt(0).toUpperCase()
+  };
+}
 
 export default function App() {
   // Theme Mode: 'light' (default) or 'dark'
@@ -33,7 +55,6 @@ export default function App() {
     return localStorage.getItem('launchpad-theme') || 'light';
   });
 
-  // Keep HTML document class in sync with theme state
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
@@ -44,43 +65,113 @@ export default function App() {
     localStorage.setItem('launchpad-theme', theme);
   }, [theme]);
 
-  // Authenticated user session state (ensures privacy)
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('launchpad-user') || sessionStorage.getItem('launchpad-user');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      return null;
-    }
-  });
+  // Authenticated user session state (managed by Supabase Auth)
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isDbLoading, setIsDbLoading] = useState(false);
 
-  const handleLogin = (user, remember) => {
-    setCurrentUser(user);
-    if (remember) {
-      localStorage.setItem('launchpad-user', JSON.stringify(user));
-      sessionStorage.removeItem('launchpad-user');
-    } else {
-      sessionStorage.setItem('launchpad-user', JSON.stringify(user));
-      localStorage.removeItem('launchpad-user');
+  // Toast notifications
+  const [toasts, setToasts] = useState([]);
+
+  const addToast = useCallback((title, message, type = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts(prev => [...prev.slice(-3), { id, title, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 5000);
+  }, []);
+
+  // Listen to Supabase Auth session
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setIsAuthLoading(false);
+      return;
     }
+
+    supabase.auth.getSession().then(({ data }) => {
+      setCurrentUser(formatSupabaseUser(data?.session?.user));
+      setIsAuthLoading(false);
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      setCurrentUser(formatSupabaseUser(session?.user));
+    });
+
+    return () => {
+      subscription?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  const handleLogin = (supabaseUser) => {
+    const formatted = formatSupabaseUser(supabaseUser);
+    setCurrentUser(formatted);
     soundAlerts.playSuccess();
-    addToast('Access Granted', `Welcome back, ${user.name}!`, 'success');
+    addToast('Access Granted', `Welcome back, ${formatted.name}!`, 'success');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
     setCurrentUser(null);
-    localStorage.removeItem('launchpad-user');
-    sessionStorage.removeItem('launchpad-user');
+    setRooms([]);
     addToast('Logged Out', 'You have been safely signed out of the monitor portal.', 'info');
   };
 
-  // Current simulated or live time
+  // Real-time live clock & selected monitor date
   const [currentTime, setCurrentTime] = useState(() => new Date());
-  const [isLiveTime, setIsLiveTime] = useState(true);
+  const [selectedDate, setSelectedDate] = useState(() => toLocalDateString(new Date()));
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  // Core Room State
-  const [rooms, setRooms] = useState(() => generateInitialRooms(new Date()));
+  const todayDateStr = toLocalDateString(currentTime);
+  const isViewingToday = selectedDate === todayDateStr;
+
+  // Google Calendar integration state (stored in Supabase `app_settings` & `rooms`)
+  const [calendarConfig, setCalendarConfig] = useState({
+    autoSyncEnabled: true,
+    syncIntervalSeconds: 60
+  });
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState(null);
+  const [roomSyncStatuses, setRoomSyncStatuses] = useState({});
+
+  // Core Room State (loaded exclusively from Supabase `rooms` table)
+  const [rooms, setRooms] = useState([]);
+
+  // Track past warning states and already-persisted rental history IDs
+  const roomWarningStates = useRef(new Map());
+  const recordedHistoryIdsRef = useRef(new Set());
+
+  // Load rooms, settings & rental history from Supabase once authenticated
+  useEffect(() => {
+    if (!currentUser || !isSupabaseConfigured) return;
+
+    let cancelled = false;
+    setIsDbLoading(true);
+
+    Promise.all([fetchRoomsFromDb(), fetchAppSettingsFromDb(), fetchRoomHistoryFromDb()])
+      .then(([dbRooms, dbSettings, dbHistory]) => {
+        if (cancelled) return;
+        const hydrated = dbRooms.map(room => {
+          const hist = dbHistory[room.id] || [];
+          hist.forEach(h => recordedHistoryIdsRef.current.add(h.id));
+          return { ...room, sessionHistory: hist };
+        });
+        setRooms(hydrated);
+        setCalendarConfig(dbSettings);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        addToast('Database Error', err.message || 'Failed to load rooms from Supabase.', 'critical');
+      })
+      .finally(() => {
+        if (!cancelled) setIsDbLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, addToast]);
 
   // Active filters and views
   const [activeFilter, setActiveFilter] = useState('all'); // 'all', 'occupied', 'available', 'warning30', 'critical10'
@@ -89,43 +180,56 @@ export default function App() {
   const [viewMode, setViewMode] = useState('grid'); // 'grid', 'floorplan', 'timeline'
   const [sortBy, setSortBy] = useState('default'); // 'default', 'urgency', 'name', 'capacity'
 
-  // Modals state
-  const [isSelectRoomModalOpen, setIsSelectRoomModalOpen] = useState(false);
-  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
-  const [selectedBookingRoom, setSelectedBookingRoom] = useState(null);
+  // Modals & mobile drawer state
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
-  const [selectedDetailsRoom, setSelectedDetailsRoom] = useState(null);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [selectedEditRoom, setSelectedEditRoom] = useState(null);
+  const [selectedDetailsRoomId, setSelectedDetailsRoomId] = useState(null);
+  const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // Toast notifications
-  const [toasts, setToasts] = useState([]);
+  const selectedDetailsRoom = useMemo(
+    () => rooms.find(r => r.id === selectedDetailsRoomId) || null,
+    [rooms, selectedDetailsRoomId]
+  );
 
-  // Track past warning states to trigger audio and toasts only upon state transitions
-  const roomWarningStates = useRef(new Map());
-
-  const addToast = (title, message, type = 'info') => {
-    const id = Date.now() + Math.random();
-    setToasts(prev => [...prev.slice(-3), { id, title, message, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 5000);
-  };
-
-  // Clock tick (every 1 second)
+  // Live Clock tick (every 1 second)
   useEffect(() => {
-    let interval = null;
-    if (isLiveTime) {
-      interval = setInterval(() => {
-        setCurrentTime(prev => new Date(prev.getTime() + 1000));
-      }, 1000);
-    }
+    const interval = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
     return () => clearInterval(interval);
-  }, [isLiveTime]);
+  }, []);
 
-  // Monitor rooms for warning state transitions (30m warning and 10m critical alert)
-  // Only applies to meetings that have been manually started (isStarted === true)
+  // Automatically evaluate room active/upcoming bookings as currentTime or selectedDate changes
   useEffect(() => {
+    setRooms(prevRooms => prevRooms.map(room => syncRoomStateWithTime(room, currentTime, isViewingToday)));
+  }, [currentTime, isViewingToday]);
+
+  // Automatically persist newly completed rentals to Supabase `room_history`
+  useEffect(() => {
+    if (!currentUser || !isSupabaseConfigured) return;
+    const newEntries = [];
+
+    rooms.forEach(room => {
+      (room.sessionHistory || []).forEach(entry => {
+        if (entry?.id && !recordedHistoryIdsRef.current.has(entry.id)) {
+          recordedHistoryIdsRef.current.add(entry.id);
+          newEntries.push({ ...entry, roomId: entry.roomId || room.id });
+        }
+      });
+    });
+
+    if (newEntries.length > 0) {
+      recordCompletedRentalsToDb(newEntries).catch(() => {
+        // Allow retry on next sync if transient network error occurred
+        newEntries.forEach(e => recordedHistoryIdsRef.current.delete(e.id));
+      });
+    }
+  }, [rooms, currentUser]);
+
+  // Monitor rooms for warning state transitions (30m warning and 10m critical alert) when viewing Today
+  useEffect(() => {
+    if (!isViewingToday) return;
+
     rooms.forEach(room => {
       if (!room.currentBooking || !room.currentBooking.isStarted) {
         roomWarningStates.current.delete(room.id);
@@ -135,105 +239,209 @@ export default function App() {
       const details = getRoomTimeDetails(room, currentTime);
       const prevStatus = roomWarningStates.current.get(room.id);
 
-      // Transition to 10m Critical
       if (details.isCritical10 && prevStatus !== 'critical-10') {
         roomWarningStates.current.set(room.id, 'critical-10');
         soundAlerts.playCritical10m();
         addToast(
-          `🚨 10-Min Critical Alert: ${room.name}`,
-          `${room.currentBooking.company}'s booking has only ${details.remainingMinutes} minutes left!`,
+          `10-Min Critical Alert: ${room.name}`,
+          `${room.currentBooking.company}'s session has only ${details.remainingMinutes} minutes left!`,
           'critical'
         );
-      } 
-      // Transition to 30m Warning
-      else if (details.isWarning30 && prevStatus !== 'warning-30' && prevStatus !== 'critical-10') {
+      } else if (details.isWarning30 && prevStatus !== 'warning-30' && prevStatus !== 'critical-10') {
         roomWarningStates.current.set(room.id, 'warning-30');
         soundAlerts.playWarning30m();
         addToast(
-          `⚠️ 30-Min Wrap-up Warning: ${room.name}`,
-          `${room.currentBooking.company}'s booking ends in ~30 minutes (${details.endTimeFormatted}).`,
+          `30-Min Wrap-up Warning: ${room.name}`,
+          `${room.currentBooking.company}'s session ends in ~30 minutes (${details.endTimeFormatted}).`,
           'warning'
         );
-      } 
-      else if (!details.isCritical10 && !details.isWarning30) {
+      } else if (!details.isCritical10 && !details.isWarning30) {
         roomWarningStates.current.set(room.id, 'normal');
       }
     });
-  }, [currentTime, rooms]);
+  }, [currentTime, rooms, isViewingToday, addToast]);
 
   // Keep sound service in sync with state
   useEffect(() => {
     soundAlerts.enabled = soundEnabled;
   }, [soundEnabled]);
 
-  // Manual time adjustment
-  const adjustTimeMinutes = (minutes) => {
-    setCurrentTime(prev => new Date(prev.getTime() + minutes * 60 * 1000));
-  };
+  // Sync all linked rooms from their Google Calendar Public URLs for selectedDate
+  const syncAllRoomsWithGoogleCalendar = useCallback(async (
+    roomsOverride = null,
+    dateOverride = null,
+    showToast = false
+  ) => {
+    const targetRooms = roomsOverride || rooms;
+    const targetDate = dateOverride || selectedDate;
+    const viewingToday = targetDate === toLocalDateString(new Date());
 
-  // Reset demo
-  const resetToNow = () => {
-    const now = new Date();
-    setCurrentTime(now);
-    setRooms(generateInitialRooms(now));
-    roomWarningStates.current.clear();
-    addToast('Simulation Reset', 'Reset to initial demo scenario with real-time clock', 'success');
-  };
+    const hasAnyUrl = targetRooms.some(r => Boolean(r.googleCalendarUrl?.trim()));
+    if (!hasAnyUrl) {
+      if (showToast) {
+        setIsCalendarSettingsOpen(true);
+        addToast('No Calendar URLs Linked', 'Paste at least one room’s Google Calendar Public URL to sync.', 'info');
+      }
+      return;
+    }
 
-  // Room Actions
-  const handleExtendBooking = (roomId, extraMinutes) => {
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id !== roomId || !room.currentBooking) return room;
-      const currentEnd = new Date(room.currentBooking.endTime).getTime();
-      const newEnd = new Date(currentEnd + extraMinutes * 60 * 1000).toISOString();
-      return {
-        ...room,
-        currentBooking: {
-          ...room.currentBooking,
-          endTime: newEnd,
-          extendedCount: (room.currentBooking.extendedCount || 0) + 1
+    setIsSyncing(true);
+    const statusUpdates = {};
+    const resultsByRoomId = new Map();
+
+    await Promise.all(
+      targetRooms.map(async (room) => {
+        if (!room.googleCalendarUrl?.trim()) {
+          statusUpdates[room.id] = { state: 'unlinked', error: 'No Public URL assigned' };
+          return;
         }
-      };
-    }));
-    soundAlerts.playSuccess();
-    addToast('Booking Extended', `Extended session by +${extraMinutes} minutes`, 'success');
+        try {
+          const events = await fetchRoomCalendarEvents({
+            calendarUrl: room.googleCalendarUrl,
+            targetDate
+          });
+          resultsByRoomId.set(room.id, events);
+          statusUpdates[room.id] = { state: 'synced', count: events.length };
+        } catch (err) {
+          statusUpdates[room.id] = { state: 'error', error: err.message || 'Failed to sync' };
+        }
+      })
+    );
+
+    const now = new Date();
+    setRooms(prevRooms =>
+      prevRooms.map(room => {
+        if (!resultsByRoomId.has(room.id)) {
+          return syncRoomStateWithTime(
+            { ...room, calendarEvents: [], currentBooking: null, upcomingBookings: [] },
+            now,
+            viewingToday
+          );
+        }
+        const events = resultsByRoomId.get(room.id);
+        return syncRoomStateWithTime(
+          {
+            ...room,
+            calendarEvents: events,
+            currentBooking: null,
+            upcomingBookings: events
+          },
+          now,
+          viewingToday
+        );
+      })
+    );
+
+    setRoomSyncStatuses(statusUpdates);
+    setLastSyncTime(new Date().toISOString());
+    setIsSyncing(false);
+
+    if (showToast) {
+      const syncedCount = Object.values(statusUpdates).filter(s => s.state === 'synced').length;
+      const errorCount = Object.values(statusUpdates).filter(s => s.state === 'error').length;
+      if (errorCount === 0) {
+        soundAlerts.playSuccess();
+        addToast('Google Calendar Synced', `Fetched schedules for ${syncedCount} linked room(s) on ${targetDate}.`, 'success');
+      } else {
+        const firstErr = Object.values(statusUpdates).find(s => s.state === 'error')?.error;
+        addToast(
+          'Calendar Sync Error',
+          `${syncedCount} synced, ${errorCount} failed${firstErr ? `: ${firstErr}` : '. Check Calendar URLs.'}`,
+          'warning'
+        );
+      }
+    }
+  }, [rooms, selectedDate, addToast]);
+
+  // Fetch when selectedDate changes or on automatic background polling
+  useEffect(() => {
+    const hasAnyUrl = rooms.some(r => Boolean(r.googleCalendarUrl?.trim()));
+    if (!currentUser || !hasAnyUrl) return;
+
+    syncAllRoomsWithGoogleCalendar(null, selectedDate, false);
+
+    if (!calendarConfig.autoSyncEnabled) return;
+    const intervalMs = Math.max(15, Number(calendarConfig.syncIntervalSeconds) || 60) * 1000;
+    const timer = setInterval(() => {
+      syncAllRoomsWithGoogleCalendar(null, selectedDate, false);
+    }, intervalMs);
+
+    return () => clearInterval(timer);
+  }, [
+    currentUser,
+    selectedDate,
+    calendarConfig.autoSyncEnabled,
+    calendarConfig.syncIntervalSeconds
+  ]);
+
+  const handleAddRoom = async (roomInput) => {
+    try {
+      const created = await createRoomInDb(roomInput);
+      const nextRooms = [...rooms, created];
+      setRooms(nextRooms);
+      soundAlerts.playSuccess();
+      addToast('Room Added', `${created.name} saved to Supabase.`, 'success');
+      if (created.googleCalendarUrl) {
+        syncAllRoomsWithGoogleCalendar(nextRooms, selectedDate, true);
+      }
+    } catch (err) {
+      addToast('Add Room Failed', err.message || 'Could not create room in Supabase.', 'critical');
+      throw err;
+    }
   };
 
-  const handleEndBooking = (roomId) => {
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id !== roomId || !room.currentBooking) return room;
-      const booking = room.currentBooking;
-      const actualEndTime = new Date(currentTime).toISOString();
-      const startMs = new Date(booking.actualStartTime || booking.startTime).getTime();
-      const endMs = new Date(actualEndTime).getTime();
-      const durationMinutes = Math.max(1, Math.round((endMs - startMs) / (1000 * 60)));
-
-      const historyEntry = {
-        id: booking.id || `hist-${Date.now()}`,
-        company: booking.company,
-        organizer: booking.organizer || 'Unknown',
-        title: booking.title || '',
-        scheduledStart: booking.startTime,
-        actualStart: booking.actualStartTime || booking.startTime,
-        actualEnd: actualEndTime,
-        durationMinutes,
-        wasLate: Boolean(
-          booking.actualStartTime &&
-          new Date(booking.actualStartTime).getTime() > new Date(booking.startTime).getTime() + 60000
-        ),
-      };
-
-      return {
-        ...room,
-        currentBooking: null,
-        sessionHistory: [historyEntry, ...(room.sessionHistory || [])].slice(0, 10),
-      };
-    }));
-    roomWarningStates.current.delete(roomId);
-    soundAlerts.playSuccess();
-    addToast('Room Freed', 'Session concluded. History recorded.', 'success');
+  const handleUpdateRoom = async (roomId, updates) => {
+    try {
+      const updated = await updateRoomInDb(roomId, updates);
+      const nextRooms = rooms.map(r => (r.id === roomId ? { ...r, ...updated } : r));
+      setRooms(nextRooms);
+      soundAlerts.playSuccess();
+      addToast('Room Updated', `${updated.name} saved to Supabase.`, 'success');
+      if (updated.googleCalendarUrl) {
+        syncAllRoomsWithGoogleCalendar(nextRooms, selectedDate, true);
+      }
+    } catch (err) {
+      addToast('Update Failed', err.message || 'Could not update room in Supabase.', 'critical');
+      throw err;
+    }
   };
 
+  const handleDeleteRoom = async (roomId) => {
+    try {
+      await deleteRoomFromDb(roomId);
+      setRooms(prev => prev.filter(r => r.id !== roomId));
+      addToast('Room Removed', 'Room deleted from Supabase.', 'info');
+    } catch (err) {
+      addToast('Delete Failed', err.message || 'Could not delete room.', 'critical');
+    }
+  };
+
+  // Save Google Calendar sync settings to Supabase
+  const handleSaveCalendarConfig = async (nextConfig, triggerSync) => {
+    try {
+      await saveAppSettingsToDb(nextConfig);
+      setCalendarConfig(nextConfig);
+
+      const hasAnyUrl = rooms.some(r => Boolean(r.googleCalendarUrl?.trim()));
+      if (triggerSync && hasAnyUrl) {
+        syncAllRoomsWithGoogleCalendar(rooms, selectedDate, true);
+      } else {
+        soundAlerts.playSuccess();
+        addToast('Settings Saved', 'Sync preferences saved to Supabase.', 'success');
+      }
+    } catch (err) {
+      addToast('Save Failed', err.message || 'Could not save settings to Supabase.', 'critical');
+    }
+  };
+
+  // Date navigation helpers
+  const shiftSelectedDate = (daysDelta) => {
+    const d = parseLocalDateString(selectedDate);
+    d.setDate(d.getDate() + daysDelta);
+    setSelectedDate(toLocalDateString(d));
+  };
+
+  // Monitoring Alert Action: Send in-room display chime
   const handleNotifyRoom = (room) => {
     soundAlerts.playWarning30m();
     addToast(
@@ -243,151 +451,59 @@ export default function App() {
     );
   };
 
-  const handleCreateBooking = (roomId, newBooking) => {
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id !== roomId) return room;
-      return {
-        ...room,
-        currentBooking: newBooking
-      };
-    }));
-    soundAlerts.playSuccess();
-    const targetRoom = rooms.find(r => r.id === roomId);
-    const startMsg = newBooking.isStarted 
-      ? `Started active session for ${targetRoom?.name} (${newBooking.company})`
-      : `Reserved ${targetRoom?.name} for ${newBooking.company} (Awaiting Manual Start)`;
-    addToast('Booking Confirmed', startMsg, 'success');
-  };
+  // Only rooms with a linked Google Calendar Public URL are shown on the monitoring dashboard
+  const linkedRooms = useMemo(
+    () => rooms.filter(r => Boolean(r.googleCalendarUrl?.trim())),
+    [rooms]
+  );
 
-  const handleUpdateBooking = (roomId, updatedBooking) => {
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id !== roomId) return room;
-      return {
-        ...room,
-        currentBooking: updatedBooking
-      };
-    }));
-    soundAlerts.playSuccess();
-    addToast('Reservation Updated', `Saved changes for ${updatedBooking.company}`, 'success');
-  };
-
-  const handleTransferBooking = (sourceRoomId, targetRoomId, updatedBooking, reason) => {
-    const sourceRoom = rooms.find(r => r.id === sourceRoomId);
-    const targetRoom = rooms.find(r => r.id === targetRoomId);
-
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id === sourceRoomId) {
-        return {
-          ...room,
-          currentBooking: null
-        };
-      }
-      if (room.id === targetRoomId) {
-        return {
-          ...room,
-          currentBooking: updatedBooking
-        };
-      }
-      return room;
-    }));
-
-    roomWarningStates.current.delete(sourceRoomId);
-    soundAlerts.playSuccess();
-    addToast(
-      'Meeting Transferred',
-      `Transferred from ${sourceRoom?.name} to ${targetRoom?.name} (${reason})`,
-      'success'
-    );
-  };
-
-  // Manual meeting start trigger (meetings never start automatically)
-  // Strictly preserves the scheduled endTime so that late arrivals still end on time for subsequent meetings!
-  const handleStartBooking = (roomId) => {
-    let bookingCompany = '';
-    let scheduledEndFormatted = '';
-    let remainingMinutes = 0;
-    let wasLate = false;
-
-    setRooms(prevRooms => prevRooms.map(room => {
-      if (room.id !== roomId || !room.currentBooking) return room;
-      const currentBooking = room.currentBooking;
-      bookingCompany = currentBooking.company;
-      const now = currentTime.getTime();
-      const scheduledStart = new Date(currentBooking.startTime).getTime();
-      const scheduledEnd = new Date(currentBooking.endTime).getTime();
-
-      // If scheduledEnd is in the future, strictly keep scheduledEnd so subsequent meetings are respected!
-      // If the scheduled slot has already elapsed, allocate a minimum 15-minute session from now.
-      const targetEndTime = scheduledEnd > now 
-        ? currentBooking.endTime 
-        : new Date(now + 15 * 60 * 1000).toISOString();
-
-      scheduledEndFormatted = formatTimeDisplay(targetEndTime);
-      remainingMinutes = Math.max(0, Math.round((new Date(targetEndTime).getTime() - now) / (1000 * 60)));
-      wasLate = now > scheduledStart + 60 * 1000;
-
-      return {
-        ...room,
-        currentBooking: {
-          ...currentBooking,
-          isStarted: true,
-          actualStartTime: new Date(now).toISOString(),
-          // Preserve original scheduled startTime & endTime
-          startTime: currentBooking.startTime,
-          endTime: targetEndTime
-        }
-      };
-    }));
-
-    soundAlerts.playSuccess();
-    const targetRoom = rooms.find(r => r.id === roomId);
-    const msg = wasLate 
-      ? `Started for ${targetRoom?.name || 'Room'} (${bookingCompany}). Late check-in: concludes strictly at scheduled ${scheduledEndFormatted} (${remainingMinutes}m remaining).`
-      : `Session started for ${targetRoom?.name || 'Room'} (${bookingCompany}). Concludes at ${scheduledEndFormatted}.`;
-
-    addToast('Meeting Started', msg, 'success');
-  };
-
-  // Metric counts
-  const totalRooms = rooms.length;
-  const inSessionCount = rooms.filter(r => !!r.currentBooking && r.currentBooking.isStarted).length;
-  const pendingCount = rooms.filter(r => !!r.currentBooking && !r.currentBooking.isStarted).length;
-  const occupiedCount = rooms.filter(r => !!r.currentBooking).length;
+  // Metric counts (based strictly on linked rooms)
+  const totalRooms = linkedRooms.length;
+  const linkedRoomsCount = linkedRooms.length;
+  const occupiedCount = isViewingToday
+    ? linkedRooms.filter(r => !!r.currentBooking).length
+    : linkedRooms.filter(r => (r.calendarEvents?.length || 0) > 0).length;
   const availableCount = totalRooms - occupiedCount;
-  
-  const warningCount30 = rooms.filter(r => {
-    const details = getRoomTimeDetails(r, currentTime);
-    return details.isWarning30;
-  }).length;
 
-  const criticalCount10 = rooms.filter(r => {
-    const details = getRoomTimeDetails(r, currentTime);
-    return details.isCritical10 || details.isOverdue;
-  }).length;
+  const warningCount30 = isViewingToday
+    ? linkedRooms.filter(r => getRoomTimeDetails(r, currentTime).isWarning30).length
+    : 0;
 
-  // Filtered and Sorted Rooms
+  const criticalCount10 = isViewingToday
+    ? linkedRooms.filter(r => {
+        const details = getRoomTimeDetails(r, currentTime);
+        return details.isCritical10 || details.isOverdue;
+      }).length
+    : 0;
+
+  // Filtered and Sorted Rooms (only linked rooms)
   const filteredRooms = useMemo(() => {
-    return rooms.filter(room => {
+    return linkedRooms.filter(room => {
       const details = getRoomTimeDetails(room, currentTime);
-      const isBooked = !!room.currentBooking;
+      const isOccupiedOrScheduled = isViewingToday
+        ? !!room.currentBooking
+        : (room.calendarEvents?.length || 0) > 0;
 
-      // Status Filter
-      if (activeFilter === 'occupied' && !isBooked) return false;
-      if (activeFilter === 'available' && isBooked) return false;
+      if (activeFilter === 'occupied' && !isOccupiedOrScheduled) return false;
+      if (activeFilter === 'available' && isOccupiedOrScheduled) return false;
       if (activeFilter === 'warning30' && !details.isWarning30) return false;
       if (activeFilter === 'critical10' && !details.isCritical10 && !details.isOverdue) return false;
 
-      // Floor Filter
       if (selectedFloor !== 'all' && room.floor !== selectedFloor) return false;
 
-      // Search Query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
         const matchesName = room.name.toLowerCase().includes(query);
         const matchesCode = room.code.toLowerCase().includes(query);
+        const matchesCalUrl = room.googleCalendarUrl?.toLowerCase().includes(query);
         const matchesCompany = room.currentBooking?.company?.toLowerCase().includes(query);
         const matchesTitle = room.currentBooking?.title?.toLowerCase().includes(query);
-        if (!matchesName && !matchesCode && !matchesCompany && !matchesTitle) return false;
+        const matchesUpcoming = room.upcomingBookings?.some(
+          ev => ev.company?.toLowerCase().includes(query) || ev.title?.toLowerCase().includes(query)
+        );
+        if (!matchesName && !matchesCode && !matchesCalUrl && !matchesCompany && !matchesTitle && !matchesUpcoming) {
+          return false;
+        }
       }
 
       return true;
@@ -395,7 +511,6 @@ export default function App() {
       if (sortBy === 'urgency') {
         const aDetails = getRoomTimeDetails(a, currentTime);
         const bDetails = getRoomTimeDetails(b, currentTime);
-        // Put booked rooms with lowest remaining time first, followed by available rooms
         if (a.currentBooking && !b.currentBooking) return -1;
         if (!a.currentBooking && b.currentBooking) return 1;
         if (a.currentBooking && b.currentBooking) {
@@ -411,332 +526,308 @@ export default function App() {
       }
       return 0;
     });
-  }, [rooms, currentTime, activeFilter, selectedFloor, searchQuery, sortBy]);
+  }, [linkedRooms, currentTime, isViewingToday, activeFilter, selectedFloor, searchQuery, sortBy]);
 
-  // If not authenticated, guard the page with the Launchpad Login View
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-stone-50 dark:bg-black flex items-center justify-center">
+        <div className="h-8 w-8 border-2 border-[#c5d63c] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <>
-        <LoginView 
-          onLogin={handleLogin} 
-          theme={theme} 
-          setTheme={setTheme} 
+        <LoginView
+          onLogin={handleLogin}
+          theme={theme}
+          setTheme={setTheme}
         />
         <Toast toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
       </>
     );
   }
 
+  const isCalendarConnected = linkedRoomsCount > 0;
+  const selectedDateFormatted = parseLocalDateString(selectedDate).toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col font-sans selection:bg-[#d4eb52] selection:text-slate-950 transition-colors duration-200">
-      
+    <div className="min-h-screen bg-stone-50 dark:bg-black text-slate-800 dark:text-white flex flex-col font-sans selection:bg-[#d4eb52] selection:text-slate-950 transition-colors duration-200">
+
       {/* Top Sticky Header */}
       <Header
         currentTime={currentTime}
-        isLiveTime={isLiveTime}
-        setIsLiveTime={setIsLiveTime}
-        adjustTimeMinutes={adjustTimeMinutes}
-        resetToNow={resetToNow}
-        soundEnabled={soundEnabled}
-        setSoundEnabled={setSoundEnabled}
-        theme={theme}
-        setTheme={setTheme}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        onOpenBookingModal={() => {
-          setIsSelectRoomModalOpen(true);
-        }}
         warningCount30={warningCount30}
         criticalCount10={criticalCount10}
+        onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 space-y-6">
-        
-        {/* Urgent Warning Strip Banner (Visible when rooms enter 30m or 10m threshold) */}
-        <WarningBanner
-          rooms={rooms}
-          currentTime={currentTime}
-          onExtendBooking={handleExtendBooking}
-          onEndBooking={handleEndBooking}
-          onNotifyRoom={handleNotifyRoom}
+      {/* 3-Column Body: Left Sidebar | Middle (Search + Rooms) | Right Sidebar (Sync + Metrics) */}
+      <div className="flex-1 flex flex-col xl:flex-row">
+
+        {/* Left Sidebar Navigation */}
+        <LeftSidebar
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          soundEnabled={soundEnabled}
+          setSoundEnabled={setSoundEnabled}
+          theme={theme}
+          setTheme={setTheme}
+          onOpenCalendarSettings={() => setIsCalendarSettingsOpen(true)}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+          linkedRoomsCount={linkedRoomsCount}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
-        {/* Dashboard Top Metrics */}
-        <AdminMetrics
+        {/* Middle Content: Only Search Bar & Rooms */}
+        <main className="flex-1 min-w-0 px-4 lg:px-6 py-5 space-y-5">
+
+          {isDbLoading ? (
+            <div className="bg-white dark:bg-neutral-950 rounded-3xl p-14 text-center max-w-2xl mx-auto my-8">
+              <div className="h-8 w-8 border-2 border-[#c5d63c] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+              <p className="text-xs font-semibold text-slate-500 dark:text-neutral-400">
+                Loading rooms from Supabase...
+              </p>
+            </div>
+          ) : linkedRooms.length === 0 ? (
+            /* Clean Onboarding Empty State when no rooms have a calendar URL */
+            <div className="bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 rounded-3xl p-10 sm:p-14 text-center shadow-sm max-w-2xl mx-auto my-8">
+              <div className="inline-flex h-16 w-16 rounded-2xl bg-[#c5d63c] border-2 border-[#a9b928] p-2 items-center justify-center shadow-lg shadow-lime-500/20 mb-4">
+                <LaunchpadLogo className="w-11 h-11" />
+              </div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                No Linked Meeting Rooms Yet
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-neutral-400 mt-2 max-w-md mx-auto leading-relaxed">
+                Only rooms linked to a Google Calendar Public URL are shown on the monitoring dashboard. Add at least one room&apos;s Google Calendar Public URL (or iCal address) to begin live monitoring.
+              </p>
+              <button
+                onClick={() => setIsCalendarSettingsOpen(true)}
+                className="mt-6 px-5 py-3 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs shadow-md shadow-lime-500/20 border border-[#b8ce35] transition inline-flex items-center gap-2"
+              >
+                <Settings2 className="w-4 h-4" />
+                <span>Link Room Calendar URLs</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Urgent Warning Strip Banner (Today only) */}
+              {isViewingToday && (
+                <WarningBanner
+                  rooms={linkedRooms}
+                  currentTime={currentTime}
+                  onNotifyRoom={handleNotifyRoom}
+                />
+              )}
+
+              {/* Search & Filter Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 p-3.5 rounded-2xl shadow-sm">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search by company, meeting title, room name, or code..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-neutral-900/90 border border-slate-200 dark:border-neutral-800/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] focus:bg-white transition font-medium"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-3 top-2 text-xs text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedFloor}
+                    onChange={(e) => setSelectedFloor(e.target.value)}
+                    className="bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] font-bold"
+                  >
+                    <option value="all">All Locations ({linkedRooms.length})</option>
+                    {Array.from(new Set(linkedRooms.map(r => r.floor))).map(loc => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] font-bold"
+                  >
+                    <option value="default">Sort: Default</option>
+                    <option value="urgency">Sort: Urgent First</option>
+                    <option value="name">Sort: Name</option>
+                    <option value="capacity">Sort: Capacity</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Rooms View Content */}
+              {viewMode === 'grid' && (
+                <div>
+                  {filteredRooms.length === 0 ? (
+                    <div className="text-center py-16 bg-white dark:bg-neutral-950/40 border border-slate-200 dark:border-neutral-800 rounded-3xl shadow-sm">
+                      <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-neutral-900 flex items-center justify-center text-slate-500 mx-auto mb-3">
+                        <Search className="w-6 h-6" />
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Meeting Rooms Found</h3>
+                      <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
+                        Try adjusting your search criteria, clearing the location filter, or selecting &quot;Total Spaces&quot;.
+                      </p>
+                      <button
+                        onClick={() => {
+                          setActiveFilter('all');
+                          setSelectedFloor('all');
+                          setSearchQuery('');
+                        }}
+                        className="mt-4 px-4 py-2 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 text-xs font-bold shadow-sm transition border border-[#b8ce35]"
+                      >
+                        Clear All Filters
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+                      {filteredRooms.map(room => (
+                        <RoomCard
+                          key={room.id}
+                          room={room}
+                          currentTime={currentTime}
+                          isViewingToday={isViewingToday}
+                          selectedDateFormatted={selectedDateFormatted}
+                          syncStatus={roomSyncStatuses[room.id]}
+                          onNotifyRoom={handleNotifyRoom}
+                          onOpenDetailsModal={(r) => {
+                            setSelectedDetailsRoomId(r.id);
+                            setIsDetailsModalOpen(true);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {viewMode === 'floorplan' && (
+                <FloorPlanView
+                  rooms={linkedRooms}
+                  currentTime={currentTime}
+                  isViewingToday={isViewingToday}
+                  onSelectRoom={(r) => {
+                    setSelectedDetailsRoomId(r.id);
+                    setIsDetailsModalOpen(true);
+                  }}
+                />
+              )}
+
+              {viewMode === 'timeline' && (
+                <TimelineView
+                  rooms={linkedRooms}
+                  currentTime={currentTime}
+                  isViewingToday={isViewingToday}
+                  selectedDateFormatted={selectedDateFormatted}
+                  onSelectRoom={(r) => {
+                    setSelectedDetailsRoomId(r.id);
+                    setIsDetailsModalOpen(true);
+                  }}
+                />
+              )}
+            </>
+          )}
+
+        </main>
+
+        {/* Right Sidebar: Google Calendar Sync, Date Picker & Overview Metrics */}
+        <RightSidebar
+          isCalendarConnected={isCalendarConnected}
+          linkedRoomsCount={linkedRoomsCount}
+          lastSyncTime={lastSyncTime}
+          isViewingToday={isViewingToday}
+          selectedDateFormatted={selectedDateFormatted}
+          selectedDate={selectedDate}
+          setSelectedDate={setSelectedDate}
+          shiftSelectedDate={shiftSelectedDate}
+          todayDateStr={todayDateStr}
+          onSyncNow={() => syncAllRoomsWithGoogleCalendar(null, selectedDate, true)}
+          isSyncing={isSyncing}
+          onOpenCalendarSettings={() => setIsCalendarSettingsOpen(true)}
           totalRooms={totalRooms}
           occupiedCount={occupiedCount}
           availableCount={availableCount}
-          inSessionCount={inSessionCount}
-          pendingCount={pendingCount}
           warningCount30={warningCount30}
           criticalCount10={criticalCount10}
           activeFilter={activeFilter}
           setActiveFilter={setActiveFilter}
         />
 
-        {/* Controls Toolbar: Search, Filters, Floor selector, View Toggles */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm dark:shadow-md backdrop-blur-sm">
-          
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-            <input
-              type="text"
-              placeholder="Search by company, meeting title, room name or code..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-lime-500 dark:focus:border-emerald-500 focus:bg-white transition font-medium"
-            />
-            {searchQuery && (
-              <button 
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-2.5 text-xs text-slate-400 hover:text-slate-800 dark:hover:text-white"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-
-          {/* Filter Pills & Selectors */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            
-            {/* Location selector */}
-            <select
-              value={selectedFloor}
-              onChange={(e) => setSelectedFloor(e.target.value)}
-              className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-lime-500 dark:focus:border-emerald-500 font-bold"
-            >
-              <option value="all">All Locations ({rooms.length} Rooms)</option>
-              {Array.from(new Set(rooms.map(r => r.floor))).map(loc => (
-                <option key={loc} value={loc}>{loc}</option>
-              ))}
-            </select>
-
-            {/* Sort selector */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-lime-500 dark:focus:border-emerald-500 font-bold"
-            >
-              <option value="default">Sort: Default Order (1 to {rooms.length})</option>
-              <option value="urgency">Sort: Urgent / Expiry First</option>
-              <option value="name">Sort: Room Name</option>
-              <option value="capacity">Sort: Largest Capacity</option>
-            </select>
-
-            {/* View Mode Tabs */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
-              <button
-                onClick={() => setViewMode('grid')}
-                className={`p-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                  viewMode === 'grid' 
-                    ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-emerald-600 dark:text-white dark:border-transparent' 
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-                title="Grid Cards View"
-              >
-                <Grid3X3 className="w-4 h-4" />
-                <span className="hidden sm:inline">Grid</span>
-              </button>
-
-              <button
-                onClick={() => setViewMode('floorplan')}
-                className={`p-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                  viewMode === 'floorplan' 
-                    ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-emerald-600 dark:text-white dark:border-transparent' 
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-                title="Interactive Floor Plan Map"
-              >
-                <Layers className="w-4 h-4" />
-                <span className="hidden sm:inline">Floor Plan</span>
-              </button>
-
-              <button
-                onClick={() => setViewMode('timeline')}
-                className={`p-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                  viewMode === 'timeline' 
-                    ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-emerald-600 dark:text-white dark:border-transparent' 
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                }`}
-                title="Daily Timeline / Gantt Schedule"
-              >
-                <Calendar className="w-4 h-4" />
-                <span className="hidden sm:inline">Timeline</span>
-              </button>
-            </div>
-
-          </div>
-
-        </div>
-
-        {/* View Content Rendering */}
-        {viewMode === 'grid' && (
-          <div>
-            {filteredRooms.length === 0 ? (
-              <div className="text-center py-16 bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm">
-                <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 mx-auto mb-3">
-                  <Search className="w-6 h-6" />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Meeting Rooms Found</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                  Try adjusting your search criteria, clearing the location filter, or selecting "Total Spaces".
-                </p>
-                <button
-                  onClick={() => {
-                    setActiveFilter('all');
-                    setSelectedFloor('all');
-                    setSearchQuery('');
-                  }}
-                  className="mt-4 px-4 py-2 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 text-xs font-bold shadow-sm transition border border-[#b8ce35]"
-                >
-                  Clear All Filters
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {filteredRooms.map(room => (
-                  <RoomCard
-                    key={room.id}
-                    room={room}
-                    currentTime={currentTime}
-                    onExtendBooking={handleExtendBooking}
-                    onEndBooking={handleEndBooking}
-                    onNotifyRoom={handleNotifyRoom}
-                    onStartBooking={handleStartBooking}
-                    onOpenBookingModal={(r) => {
-                      setSelectedBookingRoom(r);
-                      setIsBookingModalOpen(true);
-                    }}
-                    onOpenDetailsModal={(r) => {
-                      setSelectedDetailsRoom(r);
-                      setIsDetailsModalOpen(true);
-                    }}
-                    onOpenEditModal={(r) => {
-                      setSelectedEditRoom(r);
-                      setIsEditModalOpen(true);
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {viewMode === 'floorplan' && (
-          <FloorPlanView
-            rooms={rooms}
-            currentTime={currentTime}
-            onSelectRoom={(r) => {
-              setSelectedDetailsRoom(r);
-              setIsDetailsModalOpen(true);
-            }}
-            onOpenBookingModal={(r) => {
-              setSelectedBookingRoom(r);
-              setIsBookingModalOpen(true);
-            }}
-          />
-        )}
-
-        {viewMode === 'timeline' && (
-          <TimelineView
-            rooms={rooms}
-            currentTime={currentTime}
-            onSelectRoom={(r) => {
-              setSelectedDetailsRoom(r);
-              setIsDetailsModalOpen(true);
-            }}
-            onOpenBookingModal={(r) => {
-              setSelectedBookingRoom(r);
-              setIsBookingModalOpen(true);
-            }}
-          />
-        )}
-
-      </main>
-
-      {/* Select Room Modal (Step 1 when clicking Book Room in Header) */}
-      <SelectRoomModal
-        isOpen={isSelectRoomModalOpen}
-        onClose={() => setIsSelectRoomModalOpen(false)}
-        rooms={rooms}
-        onSelectRoom={(r) => {
-          setIsSelectRoomModalOpen(false);
-          setSelectedBookingRoom(r);
-          setIsBookingModalOpen(true);
-        }}
-      />
-
-      {/* Booking Modal */}
-      <BookingModal
-        isOpen={isBookingModalOpen}
-        onClose={() => {
-          setIsBookingModalOpen(false);
-          setSelectedBookingRoom(null);
-        }}
-        rooms={rooms}
-        preselectedRoom={selectedBookingRoom}
-        currentTime={currentTime}
-        onCreateBooking={handleCreateBooking}
-      />
+      </div>
 
       {/* Room Details Modal */}
       <RoomDetailsModal
         isOpen={isDetailsModalOpen}
         onClose={() => {
           setIsDetailsModalOpen(false);
-          setSelectedDetailsRoom(null);
+          setSelectedDetailsRoomId(null);
         }}
         room={selectedDetailsRoom}
         currentTime={currentTime}
-        onExtendBooking={handleExtendBooking}
-        onEndBooking={handleEndBooking}
+        isViewingToday={isViewingToday}
+        selectedDateFormatted={selectedDateFormatted}
         onNotifyRoom={handleNotifyRoom}
-        onStartBooking={handleStartBooking}
-        onOpenBookingModal={(r) => {
-          setSelectedBookingRoom(r);
-          setIsBookingModalOpen(true);
-        }}
-        onOpenEditModal={(r) => {
-          setSelectedEditRoom(r);
-          setIsEditModalOpen(true);
+        onOpenCalendarSettings={() => {
+          setIsDetailsModalOpen(false);
+          setIsCalendarSettingsOpen(true);
         }}
       />
 
-      {/* Edit / Reassign Reservation Modal (Contingency Handling) */}
-      <EditBookingModal
-        isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          setSelectedEditRoom(null);
-        }}
-        room={selectedEditRoom}
+      {/* Google Calendar Public URLs Modal */}
+      <CalendarSettingsModal
+        isOpen={isCalendarSettingsOpen}
+        onClose={() => setIsCalendarSettingsOpen(false)}
         rooms={rooms}
-        onUpdateBooking={handleUpdateBooking}
-        onTransferBooking={handleTransferBooking}
+        calendarConfig={calendarConfig}
+        onSaveConfig={handleSaveCalendarConfig}
+        onAddRoom={handleAddRoom}
+        onUpdateRoom={handleUpdateRoom}
+        onDeleteRoom={handleDeleteRoom}
+        isSyncing={isSyncing}
+        lastSyncTime={lastSyncTime}
+        roomSyncStatuses={roomSyncStatuses}
       />
 
       {/* Alert Toasts */}
       <Toast toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
 
       {/* Admin Status Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-900 bg-white/80 dark:bg-slate-950/80 px-4 py-3 text-center text-xs text-slate-500 dark:text-slate-400">
+      <footer className="border-t border-slate-200 dark:border-neutral-900 bg-white/80 dark:bg-black/80 px-4 py-3 text-center text-xs text-slate-500 dark:text-neutral-400">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-[#8fae12] dark:bg-emerald-500"></span>
-            <span className="font-semibold text-slate-700 dark:text-slate-300">Launchpad Admin Monitoring Console</span>
+            <span className="font-semibold text-slate-700 dark:text-neutral-300">Launchpad Automatic Room Monitor</span>
             <span>•</span>
-            <span>Manual Session Activation • 30m & 10m Warnings</span>
+            <span>
+              {isCalendarConnected
+                ? `Google Calendar Public URL Sync (${calendarConfig.autoSyncEnabled ? `Every ${calendarConfig.syncIntervalSeconds}s` : 'Manual'})`
+                : 'Link Google Calendar Public URLs in Settings'}
+            </span>
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
-            <span>{inSessionCount} In Session</span>
+          <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-neutral-400 font-medium">
+            <span>{linkedRoomsCount} Linked {linkedRoomsCount === 1 ? 'Room' : 'Rooms'}</span>
             <span>•</span>
-            <span>{pendingCount} Awaiting Start</span>
+            <span>{occupiedCount} {isViewingToday ? 'In Session' : 'Scheduled'}</span>
             <span>•</span>
-            <span>{availableCount} Available</span>
-            <span>•</span>
-            <span>{criticalCount10 + warningCount30} Alerting</span>
+            <span>{availableCount} {isViewingToday ? 'Available' : 'Unbooked'}</span>
           </div>
         </div>
       </footer>

@@ -11,7 +11,7 @@ export default function Toast({ toasts, onDismiss }) {
         const isWarning = toast.type === 'warning';
         const isSuccess = toast.type === 'success';
 
-        let bg = 'bg-white border-slate-200 text-slate-800 shadow-xl dark:bg-slate-900 dark:border-slate-700 dark:text-slate-100';
+        let bg = 'bg-white border-slate-200 text-slate-800 shadow-xl dark:bg-neutral-950 dark:border-neutral-800 dark:text-white';
         let Icon = Info;
         let iconColor = 'text-blue-600 dark:text-blue-400';
 
@@ -24,9 +24,9 @@ export default function Toast({ toasts, onDismiss }) {
           Icon = AlertTriangle;
           iconColor = 'text-amber-600 dark:text-amber-400';
         } else if (isSuccess) {
-          bg = 'bg-lime-50 border-lime-300 text-lime-950 shadow-xl shadow-lime-500/10 dark:bg-emerald-950 dark:border-emerald-500/80 dark:text-emerald-100';
+          bg = 'bg-lime-50 border-lime-300 text-lime-950 shadow-xl shadow-lime-500/10 dark:bg-emerald-950 dark:border-[#d4eb52]/80 dark:text-emerald-100';
           Icon = CheckCircle;
-          iconColor = 'text-[#718c06] dark:text-emerald-400';
+          iconColor = 'text-[#718c06] dark:text-[#d4eb52]';
         }
 
         return (

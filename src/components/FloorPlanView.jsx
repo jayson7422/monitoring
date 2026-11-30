@@ -9,8 +9,8 @@ import { getRoomTimeDetails } from '../utils/timeUtils';
 export default function FloorPlanView({ 
   rooms, 
   currentTime, 
-  onSelectRoom, 
-  onOpenBookingModal 
+  isViewingToday = true,
+  onSelectRoom
 }) {
   const [selectedFloor, setSelectedFloor] = useState('All');
 
@@ -35,21 +35,21 @@ export default function FloorPlanView({
     <div className="space-y-6">
       
       {/* Location / Suite Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm dark:shadow-none">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 p-3.5 rounded-2xl shadow-sm dark:shadow-none">
         <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-[#8fae12] dark:text-emerald-400" />
-          <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">Select Location / Suite</span>
+          <Layers className="w-4 h-4 text-[#8fae12] dark:text-[#d4eb52]" />
+          <span className="text-xs font-bold text-slate-700 dark:text-neutral-300 uppercase tracking-wider">Select Location / Suite</span>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60">
+        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-neutral-900/80 p-1 rounded-xl border border-slate-200 dark:border-neutral-800/60">
           {floors.map(floor => (
             <button
               key={floor}
               onClick={() => setSelectedFloor(floor)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                 selectedFloor === floor 
-                  ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-emerald-600 dark:text-white dark:border-transparent' 
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-700/50'
+                  ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-[#d4eb52] dark:text-neutral-950 dark:border-transparent' 
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-800/50'
               }`}
             >
               {floor === 'All' ? 'All Locations' : floor}
@@ -58,7 +58,7 @@ export default function FloorPlanView({
         </div>
 
         {/* Legend */}
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-neutral-400 font-medium">
           <div className="flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-full bg-[#8fae12] dark:bg-emerald-500"></span>
             <span>Available</span>
@@ -85,23 +85,23 @@ export default function FloorPlanView({
           return (
             <div 
               key={floorName}
-              className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 relative overflow-hidden shadow-sm dark:shadow-none"
+              className="bg-white dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 rounded-3xl p-6 relative overflow-hidden shadow-sm dark:shadow-none"
             >
               {/* Floor Header */}
-              <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-200 dark:border-neutral-800">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-lime-100 text-lime-900 border border-lime-300 dark:bg-emerald-500/10 dark:border-emerald-500/20 flex items-center justify-center dark:text-emerald-400">
+                  <div className="h-8 w-8 rounded-lg bg-lime-100 text-lime-900 border border-lime-300 dark:bg-[#d4eb52]/10 dark:border-[#d4eb52]/20 flex items-center justify-center dark:text-[#d4eb52]">
                     <Building className="w-4 h-4" />
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">{floorName}</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] text-slate-500 dark:text-neutral-400">
                       {floorRooms.length} Meeting Spaces • Live Spatial View
                     </p>
                   </div>
                 </div>
 
-                <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                <span className="text-xs font-mono font-semibold text-slate-700 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-800">
                   {floorRooms.filter(r => r.currentBooking).length} In Session / {floorRooms.length} Total
                 </span>
               </div>
@@ -112,9 +112,9 @@ export default function FloorPlanView({
                   const timeDetails = getRoomTimeDetails(room, currentTime);
                   const isBooked = !!room.currentBooking;
 
-                  let borderClass = 'border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-850/60';
+                  let borderClass = 'border-slate-200 bg-slate-50/80 dark:border-neutral-800 dark:bg-neutral-900/60';
                   let glowClass = '';
-                  let statusBadge = 'bg-lime-100 text-lime-900 border-lime-300 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30';
+                  let statusBadge = 'bg-lime-100 text-lime-900 border-lime-300 dark:bg-[#d4eb52]/15 dark:text-[#d4eb52] dark:border-[#d4eb52]/30';
 
                   if (isBooked) {
                     if (timeDetails.isStarted) {
@@ -145,17 +145,17 @@ export default function FloorPlanView({
                       <div>
                         {/* Room code & Zone */}
                         <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 border border-slate-300 dark:border-transparent">
+                          <span className="font-mono text-xs font-bold text-slate-700 dark:text-neutral-300 px-2 py-0.5 rounded bg-slate-200/70 dark:bg-neutral-900 border border-slate-300 dark:border-transparent">
                             {room.code}
                           </span>
-                          <span className={`text-[10px] uppercase font-extrabold px-2 py-0.5 rounded-full ${statusBadge}`}>
+                          <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${statusBadge}`}>
                             {timeDetails.statusLabel}
                           </span>
                         </div>
 
                         <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">{room.name}</h4>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-1 font-medium">
-                          <MapPin className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                        <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-1 font-medium">
+                          <MapPin className="w-3 h-3 text-slate-400 dark:text-neutral-500" />
                           <span>{room.zone}</span>
                           <span>•</span>
                           <span>{room.capacity} seats</span>
@@ -164,25 +164,25 @@ export default function FloorPlanView({
                         {/* Interactive Status Display */}
                         {isBooked ? (
                           timeDetails.isStarted ? (
-                            <div className="mt-3 p-2.5 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/60 space-y-1.5 shadow-sm">
+                            <div className="mt-3 p-2.5 rounded-xl bg-white dark:bg-neutral-950/80 border border-slate-200 dark:border-neutral-800/60 space-y-1.5 shadow-sm">
                               <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                                 🏢 {room.currentBooking.company}
                               </div>
-                              <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                              <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-neutral-300">
                                 <span>Ends: {timeDetails.endTimeFormatted}</span>
                                 <span className={`font-bold ${
                                   timeDetails.isCritical10 
                                     ? 'text-red-600 dark:text-red-400' 
                                     : timeDetails.isWarning30 
                                     ? 'text-amber-700 dark:text-amber-400 font-black' 
-                                    : 'text-slate-800 dark:text-slate-200'
+                                    : 'text-slate-800 dark:text-neutral-200'
                                 }`}>
                                   {timeDetails.remainingFormatted}
                                 </span>
                               </div>
 
                               {/* Progress Indicator */}
-                              <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200 dark:border-transparent">
+                              <div className="h-1.5 w-full bg-slate-100 dark:bg-neutral-900 rounded-full overflow-hidden border border-slate-200 dark:border-transparent">
                                 <div 
                                   className={`h-full ${timeDetails.isCritical10 ? 'bg-red-500' : timeDetails.isWarning30 ? 'bg-amber-500' : 'bg-sky-500'}`}
                                   style={{ width: `${timeDetails.progressPercent}%` }}
@@ -201,17 +201,17 @@ export default function FloorPlanView({
                             </div>
                           )
                         ) : (
-                          <div className="mt-3 p-2.5 rounded-xl bg-lime-50/60 border border-lime-200 dark:bg-emerald-950/20 dark:border-emerald-500/20 text-center">
-                            <span className="text-[11px] font-bold text-lime-900 dark:text-emerald-300">
+                          <div className="mt-3 p-2.5 rounded-xl bg-lime-50/60 border border-lime-200 dark:bg-[#d4eb52]/10 dark:border-[#d4eb52]/20 text-center">
+                            <span className="text-[11px] font-bold text-lime-900 dark:text-[#d4eb52]">
                               Vacant & Ready
                             </span>
                           </div>
                         )}
                       </div>
 
-                      <div className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="truncate">{room.amenities[0]}</span>
-                        <span className="text-[#718c06] dark:text-emerald-400 font-bold hover:underline">
+                      <div className="mt-3 pt-2 border-t border-slate-200 dark:border-neutral-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-neutral-400">
+                        <span className="truncate">{room.type}</span>
+                        <span className="text-[#718c06] dark:text-[#d4eb52] font-bold hover:underline">
                           Inspect &rarr;
                         </span>
                       </div>

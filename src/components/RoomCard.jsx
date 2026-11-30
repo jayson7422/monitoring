@@ -1,392 +1,349 @@
 import React from 'react';
-import { 
-  Users, 
-  Clock, 
-  Briefcase, 
-  AlertTriangle, 
-  Flame, 
-  CheckCircle2, 
-  FastForward, 
-  LogOut, 
-  Bell, 
+import {
+  Users,
+  Clock,
+  Briefcase,
+  AlertTriangle,
+  Flame,
+  CheckCircle2,
+  Bell,
   CalendarDays,
   Info,
-  Play,
   History,
-  Edit3,
-  Calendar
+  Calendar,
+  ExternalLink
 } from 'lucide-react';
 import { getRoomTimeDetails } from '../utils/timeUtils';
+import { getGoogleCalendarViewUrl } from '../utils/calendarUtils';
 
-export default function RoomCard({ 
-  room, 
-  currentTime, 
-  onExtendBooking, 
-  onEndBooking, 
-  onNotifyRoom, 
-  onOpenBookingModal,
-  onOpenDetailsModal,
-  onStartBooking,
-  onOpenEditModal
+export default function RoomCard({
+  room,
+  currentTime,
+  isViewingToday = true,
+  selectedDateFormatted = 'Today',
+  syncStatus,
+  onNotifyRoom,
+  onOpenDetailsModal
 }) {
   const timeDetails = getRoomTimeDetails(room, currentTime);
-  const isBooked = !!room.currentBooking;
+  const isBooked = isViewingToday && !!room.currentBooking;
   const isLive = isBooked && timeDetails.isStarted;
+  const scheduledForDate = room.upcomingBookings || [];
+  const hasScheduledOnOtherDate = !isViewingToday && scheduledForDate.length > 0;
 
-  // Visual card styles based on room state
-  let cardBorder = 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-900/90 shadow-sm hover:shadow-md';
-  let badgeClasses = 'bg-lime-100 text-lime-900 border-lime-300 font-bold dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/30';
+  let cardBg = 'bg-white dark:bg-neutral-950/90';
+  let badgeClasses = 'bg-lime-100/80 text-lime-900 font-bold dark:bg-[#d4eb52]/15 dark:text-[#d4eb52]';
   let progressBarColor = 'from-[#a3cc18] to-[#d4eb52]';
 
   if (isLive) {
     if (timeDetails.isOverdue) {
-      cardBorder = 'border-rose-400 bg-rose-50/40 warning-10-card dark:border-rose-500/80 dark:bg-rose-950/20';
+      cardBg = 'bg-rose-50/70 dark:bg-rose-950/25';
       badgeClasses = 'bg-rose-600 text-white font-bold animate-pulse';
       progressBarColor = 'from-rose-500 to-red-600';
     } else if (timeDetails.isCritical10) {
-      cardBorder = 'border-red-400 bg-red-50/40 warning-10-card dark:border-red-500/80 dark:bg-red-950/20';
+      cardBg = 'bg-red-50/70 dark:bg-red-950/25';
       badgeClasses = 'bg-red-600 text-white font-bold animate-pulse';
       progressBarColor = 'from-red-500 to-rose-600';
     } else if (timeDetails.isWarning30) {
-      cardBorder = 'border-amber-400 bg-amber-50/30 warning-30-card dark:border-amber-500/70 dark:bg-amber-950/20';
-      badgeClasses = 'bg-amber-400 text-slate-950 font-black border-amber-500/40';
+      cardBg = 'bg-amber-50/60 dark:bg-amber-950/20';
+      badgeClasses = 'bg-amber-400 text-slate-950 font-black';
       progressBarColor = 'from-amber-500 to-yellow-400';
     } else {
-      cardBorder = 'border-sky-300 bg-sky-50/20 dark:border-slate-700/80 dark:bg-slate-900/90';
-      badgeClasses = 'bg-sky-100 text-sky-800 border-sky-300 font-bold dark:bg-sky-500/15 dark:text-sky-400 dark:border-sky-500/30';
+      cardBg = 'bg-white dark:bg-neutral-950/90';
+      badgeClasses = 'bg-sky-100 text-sky-800 font-bold dark:bg-sky-500/15 dark:text-sky-400';
       progressBarColor = 'from-sky-500 to-blue-500';
     }
-  } else if (isBooked) {
-    // Booked but NOT started yet (waiting for manual start)
-    cardBorder = 'border-amber-300/80 bg-amber-50/15 dark:border-amber-600/40 dark:bg-amber-950/10 shadow-sm';
-    badgeClasses = 'bg-amber-100 text-amber-950 border-amber-300 font-bold dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40';
+  } else if (hasScheduledOnOtherDate) {
+    badgeClasses = 'bg-blue-50 text-blue-800 font-bold dark:bg-blue-500/15 dark:text-blue-300';
   }
 
+  const badgeLabel = isViewingToday
+    ? timeDetails.statusLabel
+    : hasScheduledOnOtherDate
+    ? `${scheduledForDate.length} Scheduled`
+    : 'Unbooked';
+
   return (
-    <div className={`rounded-2xl border p-5 transition-all duration-200 flex flex-col justify-between relative overflow-hidden group ${cardBorder}`}>
-      
-      {/* Top Banner Accent Indicator for active live sessions */}
+    <div className={`rounded-2xl p-5 transition-colors duration-200 flex flex-col justify-between relative overflow-hidden group ${cardBg}`}>
+
+      {/* Top Progress Accent Bar for Active Sessions */}
       {isLive && (
-        <div className="absolute top-0 left-0 right-0 h-1">
-          <div 
+        <div className="absolute top-0 left-0 right-0 h-1 bg-slate-100 dark:bg-neutral-900">
+          <div
             className={`h-full bg-gradient-to-r ${progressBarColor} transition-all duration-500`}
             style={{ width: `${timeDetails.progressPercent}%` }}
           />
         </div>
       )}
 
-      {/* Header section: Room Name, Code, Floor, Status Badge */}
-      <div>
-        <div className="flex items-start justify-between gap-3 mb-2.5">
-          <div>
+      {/* Header & Body */}
+      <div className="space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80">
+              <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-300">
                 {room.code}
               </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{room.floor}</span>
+              <span className="text-[11px] text-slate-500 dark:text-neutral-400 font-medium truncate">
+                {room.floor}
+              </span>
             </div>
-            <h3 
+            <h3
               onClick={() => onOpenDetailsModal(room)}
-              className="text-base font-bold text-slate-900 dark:text-white mt-1 hover:text-[#769305] dark:hover:text-lime-400 transition cursor-pointer flex items-center gap-1.5"
+              title={room.name}
+              className="text-base font-bold text-slate-900 dark:text-white mt-1.5 hover:text-[#6e820f] dark:hover:text-[#c5d63c] transition cursor-pointer truncate"
             >
-              <span>{room.name}</span>
+              {room.shortName || room.name}
             </h3>
           </div>
 
-          <div className="flex flex-col items-end gap-1.5">
-            <span className={`text-[11px] px-2.5 py-1 rounded-full border flex items-center gap-1.5 shadow-sm ${badgeClasses}`}>
-              {timeDetails.isCritical10 && <Flame className="w-3.5 h-3.5 animate-bounce" />}
-              {timeDetails.isWarning30 && <AlertTriangle className="w-3.5 h-3.5" />}
-              {timeDetails.isOverdue && <AlertTriangle className="w-3.5 h-3.5" />}
-              {!isBooked && <CheckCircle2 className="w-3.5 h-3.5 text-lime-700 dark:text-emerald-400" />}
-              {isBooked && !timeDetails.isStarted && <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
-              <span>{timeDetails.statusLabel}</span>
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <span className={`text-[11px] px-2.5 py-1 rounded-full flex items-center gap-1.5 ${badgeClasses}`}>
+              {timeDetails.isCritical10 && isViewingToday && <Flame className="w-3.5 h-3.5 animate-bounce" />}
+              {timeDetails.isWarning30 && isViewingToday && <AlertTriangle className="w-3.5 h-3.5" />}
+              {timeDetails.isOverdue && isViewingToday && <AlertTriangle className="w-3.5 h-3.5" />}
+              {!isBooked && !hasScheduledOnOtherDate && <CheckCircle2 className="w-3.5 h-3.5 text-lime-700 dark:text-[#d4eb52]" />}
+              {hasScheduledOnOtherDate && <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+              <span>{badgeLabel}</span>
             </span>
 
-            <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+            <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-neutral-400 font-medium">
               <Users className="w-3 h-3 text-slate-400" />
               <span>Up to {room.capacity} seats</span>
             </div>
           </div>
         </div>
 
-        {/* Dynamic Booking Details or Unbooked State */}
+        {/* Google Calendar Sync Pill */}
+        <div className="flex items-center justify-between gap-2 text-[11px] bg-slate-50 dark:bg-neutral-900/50 px-3 py-1.5 rounded-xl">
+          <span className="flex items-center gap-1.5 text-slate-500 dark:text-neutral-400 min-w-0">
+            <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="font-medium truncate">Google Calendar</span>
+          </span>
+          {syncStatus?.state === 'synced' ? (
+            <span className="text-emerald-600 dark:text-[#d4eb52] font-bold shrink-0">
+              {syncStatus.count} {syncStatus.count === 1 ? 'event' : 'events'}
+            </span>
+          ) : syncStatus?.state === 'error' ? (
+            <span className="text-red-600 dark:text-red-400 font-bold shrink-0" title={syncStatus.error}>
+              Sync Error
+            </span>
+          ) : (
+            <span className="text-slate-400 dark:text-neutral-500 font-medium shrink-0">Linked</span>
+          )}
+        </div>
+
+        {/* Active Live Session (Today) */}
         {isBooked ? (
-          <div className="mt-3.5 pt-3.5 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
-            
-            {/* Company & Meeting Title */}
-            <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 border border-slate-200 dark:border-slate-700/60">
+          <div className="space-y-3">
+            <div className="bg-slate-50 dark:bg-neutral-900/60 rounded-xl p-3.5">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 tracking-wide">
-                  <Briefcase className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  {room.currentBooking.company}
+                <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 tracking-wide truncate">
+                  <Briefcase className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{room.currentBooking.company}</span>
                 </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 font-medium">
+                <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1 font-medium shrink-0">
                   <Users className="w-3 h-3" />
-                  {room.currentBooking.attendees} in room
+                  {room.currentBooking.attendees}
                 </span>
               </div>
-              <p className="text-xs text-slate-700 dark:text-slate-300 font-medium line-clamp-1">
+              <p className="text-xs text-slate-700 dark:text-neutral-300 font-medium line-clamp-1">
                 {room.currentBooking.title}
               </p>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-                <div><span className="text-slate-400 dark:text-slate-500">Host:</span> {room.currentBooking.organizer}</div>
-                {room.currentBooking.googleCalendarSynced && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-900/40">
-                    <Calendar className="w-2.5 h-2.5" />
-                    <span>Google Cal</span>
-                  </span>
-                )}
+              <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1 truncate">
+                <span className="text-slate-400 dark:text-neutral-500">Host:</span> {room.currentBooking.organizer}
               </div>
             </div>
 
-            {/* If meeting is live in-session */}
-            {timeDetails.isStarted ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 font-mono">
-                    <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-                    {timeDetails.startTimeFormatted} - {timeDetails.endTimeFormatted}
-                  </span>
-                  <span className={`font-mono font-bold ${
-                    timeDetails.isCritical10 
-                      ? 'text-red-600 dark:text-red-400 animate-pulse' 
-                      : timeDetails.isWarning30 
-                      ? 'text-amber-700 dark:text-amber-400 font-black' 
-                      : 'text-slate-800 dark:text-slate-200'
-                  }`}>
-                    {timeDetails.remainingFormatted} left
-                  </span>
-                </div>
-
-                {/* If session started late, display notification of fixed scheduled end */}
-                {timeDetails.isLateStart && (
-                  <div className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-700/50 flex items-center justify-between">
-                    <span>Started late at {timeDetails.actualStartTimeFormatted}</span>
-                    <span>Ends strictly at {timeDetails.endTimeFormatted}</span>
-                  </div>
-                )}
-
-                {/* Progress bar */}
-                <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-200 dark:border-slate-700/60">
-                  <div 
-                    className={`h-full rounded-full bg-gradient-to-r ${progressBarColor} transition-all duration-300`}
-                    style={{ width: `${timeDetails.progressPercent}%` }}
-                  />
-                </div>
-
-                {/* Specific Warning Alerts Notice */}
-                {timeDetails.isCritical10 && (
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-red-100 text-red-950 border border-red-300 dark:bg-red-950/60 dark:border-red-500/40 dark:text-red-200 text-[11px] font-bold mt-1">
-                    <span className="flex items-center gap-1.5">
-                      <Flame className="w-3.5 h-3.5 text-red-600 dark:text-red-400 animate-bounce" />
-                      <strong>Urgent Alert:</strong> Only 10m left!
-                    </span>
-                    <span className="font-mono">{timeDetails.remainingMinutes} min left</span>
-                  </div>
-                )}
-
-                {timeDetails.isWarning30 && (
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-500/40 dark:text-amber-200 text-[11px] font-bold mt-1">
-                    <span className="flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <strong>Wrap-up Stage:</strong> 30m remaining
-                    </span>
-                    <span className="font-mono">{timeDetails.remainingMinutes} min left</span>
-                  </div>
-                )}
+            {/* Live Countdown & Progress */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500 dark:text-neutral-400 flex items-center gap-1 font-mono">
+                  <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500" />
+                  {timeDetails.startTimeFormatted} - {timeDetails.endTimeFormatted}
+                </span>
+                <span className={`font-mono font-bold ${
+                  timeDetails.isCritical10
+                    ? 'text-red-600 dark:text-red-400 animate-pulse'
+                    : timeDetails.isWarning30
+                    ? 'text-amber-700 dark:text-amber-400 font-black'
+                    : 'text-slate-800 dark:text-neutral-200'
+                }`}>
+                  {timeDetails.remainingFormatted} left
+                </span>
               </div>
-            ) : (
-              /* If NOT started yet: Show that meeting is reserved & awaits manual start */
-              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-amber-950 dark:text-amber-200">
-                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <div>
-                    <span className="font-bold block">Scheduled: {timeDetails.startTimeFormatted} - {timeDetails.endTimeFormatted}</span>
-                    <span className="text-[11px] text-amber-800 dark:text-amber-300 font-medium">
-                      {timeDetails.isLate 
-                        ? `Client late • Slot ends strictly at ${timeDetails.endTimeFormatted}` 
-                        : 'Reserved • Click Start to begin'}
-                    </span>
-                  </div>
+
+              <div className="h-2 w-full bg-slate-100 dark:bg-neutral-900 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full bg-gradient-to-r ${progressBarColor} transition-all duration-300`}
+                  style={{ width: `${timeDetails.progressPercent}%` }}
+                />
+              </div>
+
+              {timeDetails.isCritical10 && (
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-red-100/80 text-red-950 dark:bg-red-950/60 dark:text-red-200 text-[11px] font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-red-600 dark:text-red-400 animate-bounce" />
+                    <strong>Urgent Alert:</strong> Only 10m left!
+                  </span>
+                  <span className="font-mono">{timeDetails.remainingMinutes} min</span>
                 </div>
-                <span className="text-[10px] font-mono font-bold bg-amber-200/80 dark:bg-amber-900/60 px-2 py-0.5 rounded text-amber-950 dark:text-amber-100">
-                  {timeDetails.isLate ? 'Late Arrival' : 'Not Started'}
+              )}
+
+              {timeDetails.isWarning30 && (
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-100/80 text-amber-950 dark:bg-amber-950/50 dark:text-amber-200 text-[11px] font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <strong>Wrap-up Stage:</strong> 30m left
+                  </span>
+                  <span className="font-mono">{timeDetails.remainingMinutes} min</span>
+                </div>
+              )}
+            </div>
+
+            {scheduledForDate.length > 0 && (
+              <div className="text-[11px] text-slate-600 dark:text-neutral-400 flex items-center justify-between bg-slate-50 dark:bg-neutral-900/40 px-3 py-2 rounded-xl">
+                <span className="flex items-center gap-1.5 truncate">
+                  <CalendarDays className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500 shrink-0" />
+                  <span className="truncate">Next: {scheduledForDate[0].title || scheduledForDate[0].company}</span>
+                </span>
+                <span className="font-mono text-slate-700 dark:text-neutral-300 font-semibold shrink-0 ml-2">
+                  {new Date(scheduledForDate[0].startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>
             )}
-
-            {/* Next upcoming booking preview if exists */}
-            {room.upcomingBookings && room.upcomingBookings.length > 0 && (
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                <span className="flex items-center gap-1">
-                  <CalendarDays className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                  <span>Next: {room.upcomingBookings[0].company}</span>
-                </span>
-                <span className="font-mono text-slate-600 dark:text-slate-400 font-semibold">
-                  {new Date(room.upcomingBookings[0].startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </div>
-            )}
-
+          </div>
+        ) : hasScheduledOnOtherDate ? (
+          /* SCHEDULED BOOKINGS FOR SELECTED NON-TODAY DATE */
+          <div className="space-y-2">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 flex items-center justify-between px-0.5">
+              <span>Schedule</span>
+              <span>{selectedDateFormatted}</span>
+            </div>
+            <div className="space-y-1.5">
+              {scheduledForDate.slice(0, 3).map((ev) => (
+                <div
+                  key={ev.id}
+                  className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/25 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 dark:text-white truncate">{ev.title || ev.company}</span>
+                    <span className="font-mono text-[10px] font-bold text-blue-800 dark:text-blue-300 shrink-0">
+                      {new Date(ev.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {new Date(ev.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400 truncate mt-0.5">
+                    Host: {ev.organizer}
+                  </div>
+                </div>
+              ))}
+              {scheduledForDate.length > 3 && (
+                <div className="text-[11px] text-center font-semibold text-blue-600 dark:text-blue-400">
+                  +{scheduledForDate.length - 3} more event(s)
+                </div>
+              )}
+            </div>
           </div>
         ) : (
-          /* UNBOOKED / AVAILABLE ROOM STATE */
-          <div className="mt-3.5 pt-3.5 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
-            <div className="p-4 rounded-xl bg-lime-50/60 border border-lime-200 dark:bg-emerald-950/20 dark:border-emerald-500/20 flex flex-col items-center justify-center text-center">
-              <div className="h-10 w-10 rounded-full bg-lime-200/60 dark:bg-emerald-500/10 flex items-center justify-center text-lime-800 dark:text-emerald-400 mb-2">
-                <CheckCircle2 className="w-5 h-5" />
+          /* VACANT / UNBOOKED ROOM STATE */
+          <div className="space-y-2.5">
+            <div className="p-3.5 rounded-xl bg-lime-50/70 dark:bg-[#d4eb52]/10 flex items-center gap-3">
+              <CheckCircle2 className="w-5 h-5 text-lime-700 dark:text-[#d4eb52] shrink-0" />
+              <div className="min-w-0">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-[#d4eb52]">
+                  {isViewingToday ? 'Room Vacant & Clear' : 'No Bookings Scheduled'}
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-neutral-400 truncate">
+                  {isViewingToday
+                    ? 'No active event right now.'
+                    : `Free all day on ${selectedDateFormatted}.`}
+                </p>
               </div>
-              <h4 className="text-xs font-extrabold text-slate-900 dark:text-emerald-300">Room Ready & Vacant</h4>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                Ready for walk-in or reserved session.
-              </p>
             </div>
 
-            {/* Upcoming booking preview */}
-            {room.upcomingBookings && room.upcomingBookings.length > 0 ? (
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1">
-                <div className="text-slate-400 dark:text-slate-500 font-bold text-[10px] uppercase tracking-wider">Upcoming Today</div>
-                <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                  <span className="font-bold text-slate-900 dark:text-white">{room.upcomingBookings[0].company}</span>
-                  <span className="font-mono text-slate-600 dark:text-slate-400 font-semibold">
-                    {new Date(room.upcomingBookings[0].startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {isViewingToday && scheduledForDate.length > 0 && (
+              <div className="text-[11px] text-slate-600 dark:text-neutral-400 bg-slate-50 dark:bg-neutral-900/40 p-3 rounded-xl space-y-1">
+                <div className="text-slate-400 dark:text-neutral-500 font-bold text-[10px] uppercase tracking-wider">
+                  Upcoming Today ({scheduledForDate.length})
+                </div>
+                <div className="flex items-center justify-between text-slate-700 dark:text-neutral-300 gap-2">
+                  <span className="font-bold text-slate-900 dark:text-white truncate">
+                    {scheduledForDate[0].title || scheduledForDate[0].company}
+                  </span>
+                  <span className="font-mono text-slate-700 dark:text-neutral-300 font-semibold shrink-0">
+                    {new Date(scheduledForDate[0].startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
-              </div>
-            ) : (
-              <div className="text-[11px] text-slate-400 dark:text-slate-500 text-center py-1">
-                No subsequent bookings for today
               </div>
             )}
           </div>
         )}
-
-        {/* Amenities Pills */}
-        <div className="flex flex-wrap gap-1 mt-3.5">
-          {room.amenities.slice(0, 3).map((amenity, i) => (
-            <span key={i} className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700/50">
-              {amenity}
-            </span>
-          ))}
-          {room.amenities.length > 3 && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/40 text-slate-500 dark:text-slate-500">
-              +{room.amenities.length - 3}
-            </span>
-          )}
-        </div>
       </div>
 
-      {/* Footer Controls: Admin Action Buttons */}
-      <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+      {/* Footer Controls */}
+      <div className="mt-4 pt-3 flex items-center justify-between gap-2">
+        <button
+          onClick={() => onOpenDetailsModal(room)}
+          className="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-neutral-900 dark:hover:bg-neutral-800 text-slate-800 dark:text-neutral-200 font-bold text-xs transition flex items-center justify-center gap-1.5"
+          title="View Full Room Schedule & Details"
+        >
+          <Info className="w-3.5 h-3.5" />
+          <span>Inspect Room</span>
+        </button>
+
+        {isLive && (
           <button
-            onClick={() => onOpenDetailsModal(room)}
-            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition"
-            title="View Full Room Schedule & Details"
+            onClick={() => onNotifyRoom(room)}
+            title="Send wrap-up chime to room tablet"
+            className="py-2 px-3 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 dark:bg-cyan-950/30 dark:hover:bg-cyan-900/40 dark:text-cyan-300 text-xs font-bold transition flex items-center gap-1.5"
           >
-            <Info className="w-4 h-4" />
+            <Bell className="w-3.5 h-3.5" />
+            <span>Chime</span>
           </button>
+        )}
 
-          {isBooked && onOpenEditModal && (
-            <button
-              onClick={() => onOpenEditModal(room)}
-              className="p-2 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-300 dark:hover:bg-amber-950/30 transition"
-              title="Edit Reservation or Transfer Room (Equipment Contingency)"
-            >
-              <Edit3 className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {isBooked ? (
-          timeDetails.isStarted ? (
-            /* Active Live Session Controls */
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => onNotifyRoom(room)}
-                title="Ping room tablet with reminder chime"
-                className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-transparent transition"
-              >
-                <Bell className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-              </button>
-
-              <button
-                onClick={() => onExtendBooking(room.id, 15)}
-                title="Extend session by 15 minutes"
-                className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 dark:border-amber-500/30 transition flex items-center gap-1"
-              >
-                <FastForward className="w-3.5 h-3.5" />
-                <span>+15m</span>
-              </button>
-
-              <button
-                onClick={() => onEndBooking(room.id)}
-                title="End session and release room"
-                className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 dark:bg-red-500/10 dark:hover:bg-red-500/20 dark:text-red-400 dark:border-red-500/30 transition flex items-center gap-1"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>End</span>
-              </button>
-            </div>
-          ) : (
-            /* Booked but NOT started yet: Show manual Start button! */
-            <div className="flex items-center gap-2 w-full">
-              <button
-                onClick={() => onStartBooking(room.id)}
-                className="flex-1 py-2 px-3 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-lime-500/20 border border-[#b8ce35]"
-                title="Start this meeting manually now"
-              >
-                <Play className="w-3.5 h-3.5 text-slate-950 fill-current" />
-                <span>Start</span>
-              </button>
-
-              <button
-                onClick={() => onEndBooking(room.id)}
-                className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 border border-slate-200 dark:border-slate-700 transition"
-                title="Cancel / release this booking"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )
-        ) : (
-          /* Vacant / Unbooked: Start button (opens modal to set up and start) */
-          <button
-            onClick={() => onOpenBookingModal(room)}
-            className="w-full py-2 px-3 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-lime-500/20 border border-[#b8ce35]"
+        {room.googleCalendarUrl && (
+          <a
+            href={getGoogleCalendarViewUrl(room.googleCalendarUrl)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-500 hover:text-blue-600 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-blue-400 dark:hover:bg-blue-950/30 transition"
+            title="Open room's Google Calendar"
           >
-            <Play className="w-3.5 h-3.5 text-slate-950 fill-current" />
-            <span>Start</span>
-          </button>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
         )}
       </div>
 
-      {/* ── Recent Session History ── */}
+      {/* Rental History */}
       {room.sessionHistory && room.sessionHistory.length > 0 && (
-        <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700/60">
+        <div className="mt-3 pt-3">
           <div className="flex items-center gap-1.5 mb-2">
-            <History className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-              Recent History
+            <History className="w-3 h-3 text-slate-400 dark:text-neutral-500" />
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-neutral-400">
+              Rental History
             </span>
           </div>
           <div className="space-y-1.5">
             {room.sessionHistory.slice(0, 3).map((entry) => {
               const start = new Date(entry.actualStart);
               const end = new Date(entry.actualEnd);
+              const fmtDate = (d) =>
+                d.toLocaleDateString([], { month: 'short', day: 'numeric' });
               const fmt = (d) =>
                 d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
               return (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between gap-2 text-[11px] bg-slate-50 dark:bg-slate-800/40 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/40"
+                  className="flex items-center justify-between gap-2 text-[11px] bg-slate-50 dark:bg-neutral-900/40 px-2.5 py-1.5 rounded-lg"
                 >
                   <div className="min-w-0">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 truncate block">{entry.company}</span>
-                    <span className="text-slate-500 dark:text-slate-400">{entry.organizer} &bull; {fmt(start)} – {fmt(end)}</span>
+                    <span className="font-bold text-slate-800 dark:text-neutral-200 truncate block">{entry.title || entry.company}</span>
+                    <span className="text-slate-500 dark:text-neutral-400">
+                      {fmtDate(start)} &bull; {fmt(start)} – {fmt(end)}
+                    </span>
                   </div>
-                  <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                  <span className="font-mono text-xs font-bold text-slate-600 dark:text-neutral-300 whitespace-nowrap shrink-0">
                     {entry.durationMinutes}m
                   </span>
                 </div>
