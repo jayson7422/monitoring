@@ -1,10 +1,11 @@
 // Helper utilities for calculating progress, remaining time, warnings, and formatting
 
 /**
- * Calculates current status and progress of a room given the current simulated or real time
- * Meetings must be manually started (isStarted === true) to begin live session countdown and warning alerts.
- * @param {Object} room 
- * @param {Date} currentTime 
+ * Calculates current status and progress of a room given the current time.
+ * The countdown timer always runs strictly based on the original Google Calendar startTime and endTime.
+ * If currentTime is past startTime and meetingStarted is false, the room is flagged as Client Late.
+ * @param {Object} room
+ * @param {Date} currentTime
  */
 export function getRoomTimeDetails(room, currentTime) {
   if (!room.currentBooking) {
@@ -21,12 +22,14 @@ export function getRoomTimeDetails(room, currentTime) {
       isCritical10: false,
       isOverdue: false,
       isStarted: false,
+      meetingStarted: false,
+      isClientLate: false,
       startTimeFormatted: '',
       endTimeFormatted: '',
     };
   }
 
-  const isStarted = Boolean(room.currentBooking.isStarted);
+  const meetingStarted = Boolean(room.currentBooking.meetingStarted);
   const start = new Date(room.currentBooking.startTime).getTime();
   const end = new Date(room.currentBooking.endTime).getTime();
   const current = new Date(currentTime).getTime();
@@ -35,39 +38,12 @@ export function getRoomTimeDetails(room, currentTime) {
   const elapsed = current - start;
   const remaining = end - current;
 
-  // Total scheduled duration formatted
   const totalMins = Math.max(15, Math.round(totalDuration / (1000 * 60)));
-  const durationFormatted = totalMins >= 60 
+  const durationFormatted = totalMins >= 60
     ? `${Math.floor(totalMins / 60)}h ${totalMins % 60 > 0 ? (totalMins % 60) + 'm' : ''}`.trim()
     : `${totalMins}m`;
 
-  // IF MEETING IS BOOKED BUT NOT MANUALLY STARTED YET:
-  // It does NOT start automatically and does NOT trigger warning countdowns
-  if (!isStarted) {
-    const isLate = current > start;
-    const remainingToScheduledEnd = Math.max(0, Math.round(remaining / (1000 * 60)));
-    return {
-      status: 'booked-pending',
-      statusLabel: isLate ? 'Awaiting Check-in (Late)' : 'Booked (Not Started)',
-      badgeColor: 'amber',
-      progressPercent: 0,
-      remainingMinutes: remainingToScheduledEnd,
-      remainingSecondsTotal: Math.max(0, Math.floor(remaining / 1000)),
-      remainingFormatted: isLate ? `${remainingToScheduledEnd}m left in slot` : 'Awaiting Start',
-      durationFormatted,
-      isWarning30: false,
-      isCritical10: false,
-      isOverdue: false,
-      isStarted: false,
-      isLate,
-      totalMinutes: totalMins,
-      elapsedMinutes: 0,
-      startTimeFormatted: formatTimeDisplay(start),
-      endTimeFormatted: formatTimeDisplay(end),
-    };
-  }
-
-  // ACTIVE LIVE SESSION: Calculate countdown and warnings
+  // Booked timer always runs based on original Google Calendar startTime and endTime
   let progressPercent = 0;
   if (totalDuration > 0) {
     progressPercent = Math.min(100, Math.max(0, (elapsed / totalDuration) * 100));
@@ -77,7 +53,6 @@ export function getRoomTimeDetails(room, currentTime) {
   const remainingMinutes = Math.floor(remainingSecondsTotal / 60);
   const elapsedMinutes = Math.max(0, Math.floor(elapsed / (1000 * 60)));
 
-  // Formatted remaining string
   let remainingFormatted = '';
   if (remainingSecondsTotal < 0) {
     const overdueMins = Math.abs(Math.floor(remainingSecondsTotal / 60));
@@ -89,7 +64,7 @@ export function getRoomTimeDetails(room, currentTime) {
     remainingFormatted = `${mins}m ${secs < 10 ? '0' : ''}${secs}s`;
   }
 
-  // Warning determinations (only apply to manually started meetings)
+  const isClientLate = !meetingStarted && current >= start;
   const isOverdue = remainingSecondsTotal <= 0;
   const isCritical10 = remainingMinutes < 10 && remainingSecondsTotal > 0;
   const isWarning30 = remainingMinutes < 30 && remainingMinutes >= 10 && remainingSecondsTotal > 0;
@@ -98,7 +73,11 @@ export function getRoomTimeDetails(room, currentTime) {
   let statusLabel = 'In Use';
   let badgeColor = 'sky';
 
-  if (isOverdue) {
+  if (isClientLate) {
+    status = 'client-late';
+    statusLabel = 'Client Late';
+    badgeColor = 'red';
+  } else if (isOverdue) {
     status = 'overdue';
     statusLabel = 'Overdue';
     badgeColor = 'rose';
@@ -121,16 +100,16 @@ export function getRoomTimeDetails(room, currentTime) {
     remainingSecondsTotal,
     remainingFormatted,
     durationFormatted,
-    isWarning30,
-    isCritical10,
-    isOverdue,
+    isWarning30: !isClientLate && isWarning30,
+    isCritical10: !isClientLate && isCritical10,
+    isOverdue: !isClientLate && isOverdue,
     isStarted: true,
+    meetingStarted,
+    isClientLate,
     totalMinutes: totalMins,
     elapsedMinutes,
     startTimeFormatted: formatTimeDisplay(start),
     endTimeFormatted: formatTimeDisplay(end),
-    actualStartTimeFormatted: room.currentBooking.actualStartTime ? formatTimeDisplay(room.currentBooking.actualStartTime) : '',
-    isLateStart: Boolean(room.currentBooking.actualStartTime && new Date(room.currentBooking.actualStartTime).getTime() > start + 60 * 1000),
   };
 }
 

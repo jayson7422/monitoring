@@ -227,15 +227,15 @@ export default function RoomDetailsModal({
                 {room.upcomingBookings.map((ev) => (
                   <div
                     key={ev.id}
-                    className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 text-xs"
+                    className="p-3 rounded-xl bg-amber-100/80 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white truncate">{ev.title || ev.company}</div>
-                      <div className="text-slate-500 dark:text-neutral-400 truncate">
+                      <div className="font-bold text-amber-950 dark:text-amber-100 truncate">{ev.title || ev.company}</div>
+                      <div className="text-amber-800/80 dark:text-amber-200/70 truncate">
                         {ev.company} • Host: {ev.organizer}
                       </div>
                     </div>
-                    <div className="font-mono font-bold text-slate-700 dark:text-neutral-300 shrink-0">
+                    <div className="font-mono font-bold text-amber-900 dark:text-amber-300 shrink-0">
                       {new Date(ev.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {new Date(ev.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </div>
                   </div>

@@ -1,19 +1,34 @@
 import React from 'react';
-import { AlertTriangle, Flame, BellRing, Clock } from 'lucide-react';
+import { AlertTriangle, Flame, BellRing, Clock, AlarmClock, Check } from 'lucide-react';
 import { getRoomTimeDetails } from '../utils/timeUtils';
 
 export default function WarningBanner({ 
   rooms, 
   currentTime, 
-  onNotifyRoom 
+  onNotifyRoom,
+  snoozedAlerts = {},
+  dismissedAlerts = {},
+  onSnoozeAlert,
+  onDoneAlert
 }) {
-  // Find rooms in critical 10m alert or warning 30m alert
+  const nowMs = new Date(currentTime).getTime();
+
+  // Find rooms in critical 10m alert or warning 30m alert (respecting Snooze / Done)
   const roomsWithAlerts = rooms
     .map(room => ({
       room,
-      timeDetails: getRoomTimeDetails(room, currentTime)
+      timeDetails: getRoomTimeDetails(room, currentTime),
+      alertKey: `${room.id}__${room.currentBooking?.id || room.currentBooking?.startTime || ''}`
     }))
-    .filter(item => item.timeDetails.isCritical10 || item.timeDetails.isWarning30 || item.timeDetails.isOverdue)
+    .filter(item => {
+      if (!(item.timeDetails.isCritical10 || item.timeDetails.isWarning30 || item.timeDetails.isOverdue)) {
+        return false;
+      }
+      if (dismissedAlerts[item.alertKey]) return false;
+      const snoozeUntil = snoozedAlerts[item.alertKey];
+      if (snoozeUntil && nowMs < snoozeUntil) return false;
+      return true;
+    })
     .sort((a, b) => a.timeDetails.remainingSecondsTotal - b.timeDetails.remainingSecondsTotal);
 
   if (roomsWithAlerts.length === 0) return null;
@@ -79,8 +94,31 @@ export default function WarningBanner({
             </div>
 
             {/* Quick Monitoring Actions */}
-            <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+            <div className="flex flex-wrap items-center gap-2 self-end md:self-center shrink-0">
+              {onSnoozeAlert && (
+                <button
+                  type="button"
+                  onClick={() => onSnoozeAlert(room, 5)}
+                  title="Snooze notification for 5 minutes"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 shadow-sm dark:bg-neutral-900 dark:hover:bg-neutral-800 dark:text-neutral-200 dark:border-neutral-800 transition"
+                >
+                  <AlarmClock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Snooze</span>
+                </button>
+              )}
+              {onDoneAlert && (
+                <button
+                  type="button"
+                  onClick={() => onDoneAlert(room)}
+                  title="Acknowledge and dismiss alert for this meeting"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 border border-[#b8ce35] shadow-sm transition"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Done</span>
+                </button>
+              )}
               <button
+                type="button"
                 onClick={() => onNotifyRoom(room)}
                 title="Send audio/visual chime to in-room tablet display"
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 shadow-sm dark:bg-neutral-900 dark:hover:bg-neutral-800 dark:text-neutral-200 dark:border-neutral-800 transition"

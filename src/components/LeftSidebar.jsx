@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Grid3X3,
-  Layers,
   Calendar,
   Settings2,
   Volume2,
@@ -30,7 +29,6 @@ export default function LeftSidebar({
 
   const navItems = [
     { id: 'grid', label: 'Rooms Grid', icon: Grid3X3 },
-    { id: 'floorplan', label: 'Floor Plan', icon: Layers },
     { id: 'timeline', label: 'Timeline', icon: Calendar }
   ];
 
@@ -126,19 +124,40 @@ export default function LeftSidebar({
             </button>
 
             <button
+              type="button"
+              role="switch"
+              aria-checked={isDark}
+              aria-label="Toggle Dark Mode"
+              title={isDark ? 'Dark Mode' : 'Light Mode'}
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-900/70 transition"
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900/70 transition cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 {isDark ? (
-                  <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Moon className="w-4 h-4 text-[#A3B174] shrink-0" />
                 ) : (
-                  <Moon className="w-4 h-4 shrink-0" />
+                  <Sun className="w-4 h-4 text-amber-500 shrink-0" />
                 )}
                 <span>Theme</span>
               </span>
-              <span className="text-[10px] font-medium text-slate-500 dark:text-neutral-400">
-                {isDark ? 'Dark' : 'Light'}
+
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                  isDark ? 'bg-[#A3B174]' : 'bg-slate-200'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
+                    isDark ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                >
+                  {isDark ? (
+                    <Moon className="w-3 h-3 text-[#3F4736]" />
+                  ) : (
+                    <Sun className="w-3 h-3 text-amber-500" />
+                  )}
+                </span>
               </span>
             </button>
           </div>

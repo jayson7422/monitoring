@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { calendarApiMiddleware } from './server/calendarApi.js';
 
 const gcalProxy = {
   '/gcal-proxy': {
@@ -9,9 +10,21 @@ const gcalProxy = {
   }
 };
 
+function calendarServerPlugin() {
+  return {
+    name: 'calendar-api-server',
+    configureServer(server) {
+      server.middlewares.use(calendarApiMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(calendarApiMiddleware);
+    }
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), calendarServerPlugin()],
   server: {
     port: 5173,
     host: true,

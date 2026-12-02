@@ -13,11 +13,14 @@ create table if not exists public.rooms (
   type text not null default 'Meeting Room',
   color text default '#10b981',
   google_calendar_url text not null default '',
+  calendar_sync_enabled boolean not null default true,
   amenities jsonb not null default '[]'::jsonb,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.rooms add column if not exists calendar_sync_enabled boolean not null default true;
 
 -- 2. App Settings table (stores sync preferences)
 create table if not exists public.app_settings (
@@ -132,8 +135,8 @@ values
   ('room-lp3-astra-2', 'Astra 2 Launchpad Suite (LP3)', 'Astra 2', 'LP3-A2', 'Launchpad Suite (LP3)', 'Launchpad Suite (LP3)', 10, 'Meeting Room', '#3b82f6', '["10-Seat Conference Table","4K Smart Display","Video Conferencing Bar","Glass Whiteboard","High-Speed Fiber WiFi"]'::jsonb, 2),
   ('room-lp1-rocket', 'Rocket Room Launchpad Coworking (LP1)', 'Rocket Room', 'LP1-RR', 'Launchpad Coworking (LP1)', 'Launchpad Coworking (LP1)', 8, 'Collaboration Room', '#f59e0b', '["8-Seat Collaboration Table","Ultra HD Display","Polycom 360 Mic & Cam","Glass Whiteboard","Soundproofing"]'::jsonb, 3),
   ('room-lp1-event-space', 'Coworking Event Space Launchpad Coworking (LP1)', 'Coworking Event Space', 'LP1-ES', 'Launchpad Coworking (LP1)', 'Launchpad Coworking (LP1)', 40, 'Coworking Event Space', '#10b981', '["40-Seat Modular Layout","Dual High-Lumen Projectors","Wireless Handheld & Lapel Mics","Event Stage & Presentation Area","Soundcraft Audio Mixer","Catering / Bar Counter"]'::jsonb, 4),
-  ('room-lpog-mr1', 'Meeting Room 1 LPOG (One Griffinstone)', 'Meeting Room 1', 'LPOG-MR1', 'LPOG (One Griffinstone)', 'LPOG (One Griffinstone)', 10, 'Executive Meeting Room', '#8b5cf6', '["65\" 4K Smart Display","Zoom Rooms Video Bar","Executive Leather Chairs","Floor-to-Ceiling Windows","Wireless Screen Share"]'::jsonb, 5),
-  ('room-lpog-mr2', 'Meeting Room 2 LPOG (One Griffinstone)', 'Meeting Room 2', 'LPOG-MR2', 'LPOG (One Griffinstone)', 'LPOG (One Griffinstone)', 13, 'Executive Meeting Room', '#ec4899', '["75\" Interactive Presentation Display","Polycom Studio AV","Conference Whiteboard","City Skyline View","Coffee Bar Access"]'::jsonb, 6),
+  ('room-lpog-mr1', 'Meeting Room 1 (MR1) LPOG (One Griffinstone)', 'Meeting Room 1 (MR1)', 'LPOG-MR1', 'LPOG (One Griffinstone)', 'LPOG (One Griffinstone)', 10, 'Executive Meeting Room', '#8b5cf6', '["65\" 4K Smart Display","Zoom Rooms Video Bar","Executive Leather Chairs","Floor-to-Ceiling Windows","Wireless Screen Share"]'::jsonb, 5),
+  ('room-lpog-mr2', 'Meeting Room 2 (MR2) LPOG (One Griffinstone)', 'Meeting Room 2 (MR2)', 'LPOG-MR2', 'LPOG (One Griffinstone)', 'LPOG (One Griffinstone)', 13, 'Executive Meeting Room', '#ec4899', '["75\" Interactive Presentation Display","Polycom Studio AV","Conference Whiteboard","City Skyline View","Coffee Bar Access"]'::jsonb, 6),
   ('room-lp3-combined', 'Combined Astra 1 & 2 Launchpad Suite (LP3)', 'Combined Astra 1 & 2', 'LP3-COMB', 'Launchpad Suite (LP3)', 'Launchpad Suite (LP3)', 16, 'Combined Large Conference', '#6366f1', '["Combined 16-Seat Layout","Dual Presentation Displays","Acoustic Partition Retracted","Dual Omni Mics","Reconfigurable Tables"]'::jsonb, 7),
   ('room-lpog-combined', 'Combined Meeting Room 1 & 2 LPOG (One Griffinstone)', 'Combined Meeting Room 1 & 2', 'LPOG-COMB', 'LPOG (One Griffinstone)', 'LPOG (One Griffinstone)', 23, 'Combined Grand Conference', '#06b6d4', '["Grand 23-Cap Seminar / Board Setup","Dual 75\" 4K Screens","Wireless Lapel & Table Mics","Retractable Soundproof Partition","Panoramic City Views"]'::jsonb, 8)
 on conflict (id) do nothing;

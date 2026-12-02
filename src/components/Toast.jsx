@@ -40,6 +40,34 @@ export default function Toast({ toasts, onDismiss }) {
             <div className="flex-1">
               <div className="text-xs font-bold leading-tight">{toast.title}</div>
               <div className="text-[11px] opacity-90 mt-0.5 leading-snug">{toast.message}</div>
+              {(toast.onSnooze || toast.onDone) && (
+                <div className="flex items-center gap-2 mt-2.5">
+                  {toast.onSnooze && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.onSnooze();
+                        onDismiss(toast.id);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/90 hover:bg-white text-slate-800 border border-slate-300 dark:bg-neutral-900 dark:hover:bg-neutral-800 dark:text-neutral-100 dark:border-neutral-700 transition"
+                    >
+                      Snooze
+                    </button>
+                  )}
+                  {toast.onDone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toast.onDone();
+                        onDismiss(toast.id);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 border border-[#b8ce35] transition"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <button
               onClick={() => onDismiss(toast.id)}

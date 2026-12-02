@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment & Secret files (never commit secrets)
+.env
+.env.local
+.env.*.local
+server/.calendar-secrets.json
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store
+Thumbs.db
