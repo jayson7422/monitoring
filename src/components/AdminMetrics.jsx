@@ -1,148 +1,148 @@
 import React from 'react';
-import { 
-  CheckCircle2, 
-  DoorClosed, 
-  AlertTriangle, 
-  Flame, 
-  Users2 
+import {
+  CheckCircle2,
+  DoorClosed,
+  AlertTriangle,
+  AlertOctagon,
+  Users2
 } from 'lucide-react';
 
-export default function AdminMetrics({ 
-  totalRooms, 
-  occupiedCount, 
-  availableCount, 
-  warningCount30, 
+export default function AdminMetrics({
+  totalRooms,
+  occupiedCount,
+  availableCount,
+  warningCount30,
   criticalCount10,
   isViewingToday = true,
   activeFilter,
   setActiveFilter,
-  layout = 'grid'
+  layout = 'sidebar'
 }) {
   const occupancyRate = totalRooms > 0 ? Math.round((occupiedCount / totalRooms) * 100) : 0;
 
-  const metricCards = [
+  const metricRows = [
     {
       id: 'all',
-      title: 'Total Spaces',
+      title: 'All Spaces',
+      subtitle: `${occupancyRate}% ${isViewingToday ? 'live occupancy' : 'scheduled'}`,
       value: totalRooms,
-      subtitle: `${occupancyRate}% ${isViewingToday ? 'Live Occupancy' : 'Scheduled Rooms'}`,
       icon: DoorClosed,
-      borderClass: activeFilter === 'all' 
-        ? 'border-slate-900 ring-2 ring-slate-900/20 dark:border-lime-400 dark:ring-lime-400/30' 
-        : 'border-slate-200 hover:border-slate-300 dark:border-neutral-800 dark:hover:border-neutral-700',
-      badgeBg: 'text-slate-600 dark:text-neutral-300'
+      accentBar: 'bg-ink',
+      iconClass: 'text-ink-secondary',
+      countClass: 'text-ink'
     },
     {
       id: 'occupied',
-      title: isViewingToday ? 'Currently Occupied' : 'Rooms With Bookings',
+      title: isViewingToday ? 'In Session' : 'Scheduled',
+      subtitle: `${availableCount} ${isViewingToday ? 'vacant now' : 'unbooked'}`,
       value: occupiedCount,
-      subtitle: `${availableCount} ${isViewingToday ? 'Rooms Currently Vacant' : 'Rooms Unbooked'}`,
       icon: Users2,
-      borderClass: activeFilter === 'occupied' 
-        ? 'border-blue-500 ring-2 ring-blue-500/30' 
-        : 'border-slate-200 hover:border-slate-300 dark:border-neutral-800 dark:hover:border-neutral-700',
-      badgeBg: 'text-blue-600 dark:text-blue-400'
+      accentBar: 'bg-sky-600 dark:bg-sky-400',
+      iconClass: 'text-sky-600 dark:text-sky-400',
+      countClass: 'text-ink'
     },
     {
       id: 'available',
-      title: isViewingToday ? 'Available / Vacant' : 'Unbooked All Day',
+      title: isViewingToday ? 'Available' : 'Unbooked All Day',
+      subtitle: 'Ready for booking',
       value: availableCount,
-      subtitle: 'Auto-Synced via Google Calendar',
       icon: CheckCircle2,
-      borderClass: activeFilter === 'available' 
-        ? 'border-[#8ea808] ring-2 ring-lime-400/40 dark:border-[#d4eb52] dark:ring-[#d4eb52]/30' 
-        : 'border-slate-200 hover:border-slate-300 dark:border-neutral-800 dark:hover:border-neutral-700',
-      badgeBg: 'text-[#718c06] dark:text-[#d4eb52]'
+      accentBar: 'bg-launchpad-olive dark:bg-launchpad-lime',
+      iconClass: 'text-launchpad-olive dark:text-launchpad-lime',
+      countClass: 'text-ink'
     },
     {
       id: 'warning30',
-      title: '30-Min Warning',
+      title: '30m Wrap-up',
+      subtitle: 'Check for extension',
       value: warningCount30,
-      subtitle: 'Wrap-up Stage (Check Ext.)',
       icon: AlertTriangle,
-      borderClass: activeFilter === 'warning30' 
-        ? 'border-amber-500 ring-2 ring-amber-500/30' 
-        : 'border-slate-200 hover:border-slate-300 dark:border-neutral-800 dark:hover:border-neutral-700',
-      badgeBg: warningCount30 > 0 
-        ? 'text-amber-600 animate-pulse dark:text-amber-400' 
-        : 'text-slate-400 dark:text-neutral-500'
+      accentBar: 'bg-amber-600 dark:bg-amber-400',
+      iconClass: warningCount30 > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-ink-muted',
+      countClass: warningCount30 > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-ink-muted'
     },
     {
       id: 'critical10',
-      title: '10-Min Critical',
+      title: '10m Final / Overdue',
+      subtitle: 'Knock or conclude',
       value: criticalCount10,
-      subtitle: 'Knock / Conclude Required',
-      icon: Flame,
-      borderClass: activeFilter === 'critical10' 
-        ? 'border-red-500 ring-2 ring-red-500/40' 
-        : 'border-slate-200 hover:border-slate-300 dark:border-neutral-800 dark:hover:border-neutral-700',
-      badgeBg: criticalCount10 > 0 
-        ? 'text-red-600 animate-bounce dark:text-red-400' 
-        : 'text-slate-400 dark:text-neutral-500'
+      icon: AlertOctagon,
+      accentBar: 'bg-rose-600 dark:bg-rose-400',
+      iconClass: criticalCount10 > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-ink-muted',
+      countClass: criticalCount10 > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-ink-muted'
     }
   ];
 
   return (
-    <div className={
-      layout === 'sidebar'
-        ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5'
-        : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5'
-    }>
-      {metricCards.map((card) => {
-        const IconComponent = card.icon;
-        if (layout === 'sidebar') {
+    <div className="space-y-3">
+      {/* Occupancy Ratio Bar */}
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="text-ink-secondary font-medium">
+            {isViewingToday ? 'Occupancy Rate' : 'Booked Share'}
+          </span>
+          <span className="font-mono font-bold tabular-nums text-ink">{occupancyRate}%</span>
+        </div>
+        <div className="h-1.5 w-full bg-subtle rounded-sm overflow-hidden">
+          <div
+            className="h-full bg-ink dark:bg-launchpad-lime transition-all duration-300"
+            style={{ width: `${occupancyRate}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Unified Telemetry Ledger */}
+      <div
+        className={
+          layout === 'sidebar'
+            ? 'border border-line rounded-md divide-y divide-line overflow-hidden bg-surface'
+            : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5'
+        }
+      >
+        {metricRows.map((row) => {
+          const IconComponent = row.icon;
+          const isActive = activeFilter === row.id;
+
           return (
             <button
-              key={card.id}
-              onClick={() => setActiveFilter(activeFilter === card.id ? 'all' : card.id)}
-              className={`text-left p-3.5 rounded-2xl bg-white dark:bg-neutral-950 border transition-all duration-200 cursor-pointer shadow-sm hover:shadow-md dark:shadow-none flex items-center justify-between gap-3 ${card.borderClass}`}
+              key={row.id}
+              type="button"
+              onClick={() => setActiveFilter(isActive ? 'all' : row.id)}
+              aria-pressed={isActive}
+              className={`relative w-full text-left px-3 py-2.5 flex items-center justify-between gap-3 ${
+                layout !== 'sidebar' ? 'border border-line rounded-md' : ''
+              } ${
+                isActive
+                  ? 'bg-subtle'
+                  : 'bg-surface hover:bg-subtle/60'
+              }`}
             >
-              <div className="min-w-0">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400 block">
-                  {card.title}
-                </span>
-                <p className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5 line-clamp-1">
-                  {card.subtitle}
-                </p>
-              </div>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <span className="text-xl font-bold text-slate-900 dark:text-white font-mono tracking-tight">
-                  {card.value}
-                </span>
-                <div className={`p-1 ${card.badgeBg}`}>
-                  <IconComponent className="w-4 h-4" />
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-0 top-0 bottom-0 w-[3px] ${row.accentBar}`}
+                />
+              )}
+
+              <div className="flex items-center gap-2.5 min-w-0">
+                <IconComponent className={`w-4 h-4 shrink-0 ${row.iconClass}`} aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-ink block truncate">
+                    {row.title}
+                  </span>
+                  <span className="text-xs text-ink-muted block truncate">
+                    {row.subtitle}
+                  </span>
                 </div>
               </div>
+
+              <span className={`text-lg font-mono font-bold tabular-nums shrink-0 ${row.countClass}`}>
+                {row.value}
+              </span>
             </button>
           );
-        }
-
-        return (
-          <button
-            key={card.id}
-            onClick={() => setActiveFilter(activeFilter === card.id ? 'all' : card.id)}
-            className={`text-left p-4 rounded-2xl bg-white dark:bg-neutral-950 border transition-all duration-200 cursor-pointer shadow-sm hover:shadow-md dark:shadow-none ${card.borderClass}`}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-600 dark:text-neutral-400">{card.title}</span>
-              <div className={`p-1 ${card.badgeBg}`}>
-                <IconComponent className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl lg:text-3xl font-bold text-slate-900 dark:text-white font-mono tracking-tight">
-                {card.value}
-              </span>
-              {card.id === 'all' && (
-                <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium">units</span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1 line-clamp-1">
-              {card.subtitle}
-            </p>
-          </button>
-        );
-      })}
+        })}
+      </div>
     </div>
   );
 }

@@ -7,31 +7,29 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
-      colors: {
-        launchpad: {
-          lime: '#d4eb52',
-          'lime-hover': '#c5db40',
-          'lime-light': '#f5fcd2',
-          'lime-dark': '#8fae12',
-          dark: '#0f172a',
-          charcoal: '#181f2a',
-          black: '#0a0e14',
-        },
-        brand: {
-          50: '#f7fee7',
-          100: '#ecfccb',
-          200: '#d9f99d',
-          300: '#bef264',
-          400: '#a3e635',
-          500: '#84cc16',
-          600: '#65a30d',
-          700: '#4d7c0f',
-        }
+      fontFamily: {
+        sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
+        display: ['"Barlow Condensed"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
-      animation: {
-        'pulse-fast': 'pulse 1s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'ping-slow': 'ping 2s cubic-bezier(0, 0, 0.2, 1) infinite',
-      }
+      colors: {
+        canvas: 'var(--bg-canvas)',
+        surface: 'var(--bg-surface)',
+        subtle: 'var(--bg-subtle)',
+        elevated: 'var(--bg-elevated)',
+        line: 'var(--border-line)',
+        'line-strong': 'var(--border-strong)',
+        ink: 'var(--text-primary)',
+        'ink-secondary': 'var(--text-secondary)',
+        'ink-muted': 'var(--text-muted)',
+        launchpad: {
+          lime: '#c8dc38',
+          'lime-hover': '#bacf2a',
+          'lime-ink': '#16180c',
+          olive: '#556900',
+          'olive-soft': '#eef4cc',
+        },
+      },
     },
   },
   plugins: [],

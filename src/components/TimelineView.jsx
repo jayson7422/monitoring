@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Calendar, Briefcase } from 'lucide-react';
+import { CalendarRange } from 'lucide-react';
 import { getRoomTimeDetails } from '../utils/timeUtils';
 
 const PREFERRED_FLOOR_ORDER = [
@@ -9,11 +9,11 @@ const PREFERRED_FLOOR_ORDER = [
 ];
 
 const ROOM_CODE_ORDER = [
+  'LP1-RR',
+  'LP1-ES',
   'LP3-A1',
   'LP3-A2',
   'LP3-COMB',
-  'LP1-RR',
-  'LP1-ES',
   'LPOG-MR1',
   'LPOG-MR2',
   'LPOG-COMB'
@@ -26,7 +26,7 @@ export default function TimelineView({
   selectedDateFormatted = 'Today',
   onSelectRoom
 }) {
-  // Timeline hours from 08:00 to 19:00 (12 hour columns: 08:00..19:00)
+  // Timeline hours from 08:00 to 19:00 (12-hour span)
   const startOfDayHour = 8;
   const totalHours = 12;
   const hours = Array.from({ length: totalHours }, (_, i) => i + startOfDayHour);
@@ -81,180 +81,174 @@ export default function TimelineView({
   }, [rooms]);
 
   return (
-    <div className="bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 rounded-3xl p-5 lg:p-7 shadow-sm dark:shadow-xl overflow-x-auto">
-
-      {/* Title & Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <section
+      aria-label="Room schedule timeline"
+      className="bg-surface border border-line rounded-lg overflow-hidden"
+    >
+      {/* Header & Legend */}
+      <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-4 bg-elevated">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#8fae12] dark:text-[#d4eb52]" />
+          <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+            <CalendarRange className="w-4 h-4 text-launchpad-olive dark:text-launchpad-lime" aria-hidden="true" />
             <span>
               {isViewingToday
-                ? "Today's Google Calendar Schedule"
-                : `Google Calendar Schedule — ${selectedDateFormatted}`}
+                ? "Today's Schedule"
+                : `Schedule — ${selectedDateFormatted}`}
             </span>
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
-            Synced directly from each room&apos;s Google Calendar Public URL.
+          </h2>
+          <p className="text-xs text-ink-muted mt-0.5">
+            08:00 – 20:00 synced from per-room Google Calendar feeds
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-neutral-400 font-medium">
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-            <span>Scheduled / Active</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-            <span>30m Warning</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-            <span>10m Critical</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-4 text-xs text-ink-secondary">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-sky-600 dark:bg-sky-400" aria-hidden="true" />
+            <span>In Session</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" aria-hidden="true" />
+            <span>Upcoming / 30m</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-rose-600 dark:bg-rose-400" aria-hidden="true" />
+            <span>Late / 10m Final</span>
+          </span>
         </div>
       </div>
 
-      {/* Timeline Chart Container */}
-      <div className="min-w-[820px] relative">
-
-        {/* Hour Header Bar */}
-        <div className="flex items-center border-b border-slate-200 dark:border-neutral-800 pb-2.5 text-xs text-slate-500 dark:text-neutral-400 font-mono px-2">
-          <div className="w-60 shrink-0 pr-4 text-[11px] font-sans font-bold uppercase tracking-wider text-slate-400">
-            Room
+      {/* Scrollable Swiss Timetable */}
+      <div className="overflow-x-auto">
+        <div className="min-w-[820px]">
+          {/* Hour Header Row */}
+          <div className="flex items-center border-b border-line bg-surface text-xs font-mono text-ink-muted">
+            <div className="w-56 shrink-0 px-4 py-2.5 font-sans font-semibold text-ink-secondary border-r border-line">
+              Room
+            </div>
+            <div className="flex-1 grid grid-cols-12">
+              {hours.map(hour => (
+                <div key={hour} className="px-2 py-2.5 border-r border-line/60 last:border-r-0 tabular-nums">
+                  {hour.toString().padStart(2, '0')}:00
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="flex-1 grid grid-cols-12">
-            {hours.map(hour => (
-              <div key={hour} className="text-left pl-1 font-bold">
-                {hour.toString().padStart(2, '0')}:00
+
+          {/* Grouped Location Sections */}
+          <div className="divide-y divide-line">
+            {groupedLocations.map(({ floorName, rooms: floorRooms }) => (
+              <div key={floorName}>
+                {/* Location Group Subheader */}
+                <div className="px-4 py-2 bg-subtle/80 border-b border-line flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
+                    {floorName}
+                  </h3>
+                  <span className="font-mono text-xs tabular-nums text-ink-muted">
+                    {floorRooms.length} {floorRooms.length === 1 ? 'room' : 'rooms'}
+                  </span>
+                </div>
+
+                {/* Stacked Room Rows */}
+                <div className="divide-y divide-line">
+                  {floorRooms.map(room => {
+                    const timeDetails = getRoomTimeDetails(room, currentTime);
+                    const isBookedNow = isViewingToday && !!room.currentBooking;
+                    const otherEvents = room.upcomingBookings || [];
+
+                    return (
+                      <div key={room.id} className="flex items-stretch hover:bg-subtle/35 transition-colors">
+                        {/* Left Room Column */}
+                        <button
+                          type="button"
+                          onClick={() => onSelectRoom(room)}
+                          className="w-56 shrink-0 px-4 py-3 text-left border-r border-line group"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-semibold text-ink-muted shrink-0">
+                              {room.code}
+                            </span>
+                            <span className="text-xs font-bold text-ink group-hover:text-launchpad-olive dark:group-hover:text-launchpad-lime truncate">
+                              {room.shortName || room.name}
+                            </span>
+                          </div>
+                          <div className="text-xs text-ink-muted mt-0.5 font-mono tabular-nums">
+                            {room.capacity} seats
+                          </div>
+                        </button>
+
+                        {/* Timeline Track */}
+                        <div className="flex-1 relative min-h-[3.25rem] flex items-center">
+                          {/* Vertical Hour Gridlines */}
+                          <div className="absolute inset-0 grid grid-cols-12 pointer-events-none">
+                            {hours.map(h => (
+                              <div key={h} className="border-r border-line/50 last:border-r-0 h-full" />
+                            ))}
+                          </div>
+
+                          {/* Current Time Needle */}
+                          {showNowNeedle && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute top-0 bottom-0 z-20 pointer-events-none"
+                              style={{ left: `${currentPercent}%` }}
+                            >
+                              <div className="w-[2px] h-full bg-launchpad-olive dark:bg-launchpad-lime relative">
+                                <span className="absolute -top-1 -left-[3px] h-2 w-2 rounded-full bg-launchpad-olive dark:bg-launchpad-lime" />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Active Booking Block */}
+                          {isBookedNow && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectRoom(room)}
+                              className={`absolute h-8 rounded px-2.5 flex items-center text-xs font-semibold overflow-hidden z-10 border ${
+                                timeDetails.isClientLate || timeDetails.isOverdue || timeDetails.isCritical10
+                                  ? 'bg-rose-600 text-white border-rose-700'
+                                  : timeDetails.isWarning30
+                                  ? 'bg-amber-500 text-[#16180c] border-amber-600'
+                                  : 'bg-sky-600 text-white border-sky-700'
+                              }`}
+                              style={getSpanStyle(room.currentBooking.startTime, room.currentBooking.endTime)}
+                              title={`${room.currentBooking.title || room.currentBooking.company} (${timeDetails.remainingFormatted} left)`}
+                            >
+                              <span className="truncate">
+                                {room.currentBooking.title || room.currentBooking.company}
+                              </span>
+                            </button>
+                          )}
+
+                          {/* Upcoming / Selected Date Events */}
+                          {otherEvents.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => onSelectRoom(room)}
+                              className="absolute h-7 rounded px-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-200 text-xs font-medium flex items-center truncate hover:bg-amber-100 dark:hover:bg-amber-900/50 z-10"
+                              style={getSpanStyle(ev.startTime, ev.endTime)}
+                              title={`${ev.title || ev.company} (${new Date(ev.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${new Date(ev.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`}
+                            >
+                              <span className="truncate">{ev.title || ev.company}</span>
+                            </button>
+                          ))}
+
+                          {/* Empty Track State */}
+                          {!isBookedNow && otherEvents.length === 0 && (
+                            <span className="text-xs text-ink-muted pl-3">
+                              Unbooked
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>
         </div>
-
-        {/* Grouped Location Sections */}
-        <div className="space-y-5 mt-4">
-          {groupedLocations.map(({ floorName, rooms: floorRooms }, groupIdx) => (
-            <div
-              key={floorName}
-              className={groupIdx > 0 ? 'pt-3 border-t border-slate-200/80 dark:border-neutral-800/80' : ''}
-            >
-              {/* Location Group Header */}
-              <div className="flex items-center justify-between px-2 mb-1.5">
-                <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-[#d4eb52]">
-                  {floorName}
-                </h4>
-                <span className="text-[10px] font-mono font-semibold text-slate-400 dark:text-neutral-500">
-                  {floorRooms.length} {floorRooms.length === 1 ? 'room' : 'rooms'}
-                </span>
-              </div>
-
-              {/* Stacked Room Rows within Location */}
-              <div className="divide-y divide-slate-100 dark:divide-neutral-800/60">
-                {floorRooms.map(room => {
-                  const timeDetails = getRoomTimeDetails(room, currentTime);
-                  const isBookedNow = isViewingToday && !!room.currentBooking;
-                  const otherEvents = room.upcomingBookings || [];
-
-                  return (
-                    <div
-                      key={room.id}
-                      className="py-2 flex items-center group hover:bg-slate-50 dark:hover:bg-neutral-900/40 transition rounded-xl px-2"
-                    >
-                      {/* Room Info Left Column */}
-                      <div
-                        onClick={() => onSelectRoom(room)}
-                        className="w-60 shrink-0 pr-4 cursor-pointer"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-neutral-300 px-1.5 py-0.5 bg-slate-100 dark:bg-neutral-900 rounded shrink-0">
-                            {room.code}
-                          </span>
-                          <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[#718c06] dark:group-hover:text-[#d4eb52] transition truncate">
-                            {room.shortName || room.name}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5 truncate font-medium">
-                          {room.capacity} seats
-                        </div>
-                      </div>
-
-                      {/* Timeline Bar Track */}
-                      <div className="flex-1 relative h-9 bg-slate-100/70 dark:bg-black/60 rounded-xl border border-slate-200 dark:border-neutral-800 overflow-hidden flex items-center">
-
-                        {/* Grid hour guides */}
-                        <div className="absolute inset-0 grid grid-cols-12 pointer-events-none">
-                          {hours.map(h => (
-                            <div key={h} className="border-r border-slate-200/80 dark:border-neutral-800/40 h-full" />
-                          ))}
-                        </div>
-
-                        {/* Current Time Needle inside track */}
-                        {showNowNeedle && (
-                          <div
-                            className="absolute top-0 bottom-0 z-20 pointer-events-none"
-                            style={{ left: `${currentPercent}%` }}
-                          >
-                            <div className="w-0.5 h-full bg-[#96b810] dark:bg-[#d4eb52] shadow-[0_0_8px_rgba(212,235,82,0.9)]" />
-                          </div>
-                        )}
-
-                        {/* Active Booking Block (Today) */}
-                        {isBookedNow && (
-                          <div
-                            onClick={() => onSelectRoom(room)}
-                            className={`absolute h-7 rounded-lg cursor-pointer transition-all shadow-md flex items-center px-2.5 overflow-hidden text-xs font-bold z-10 ${
-                              timeDetails.isClientLate
-                                ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white'
-                                : timeDetails.isOverdue || timeDetails.isCritical10
-                                ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white warning-10-card'
-                                : timeDetails.isWarning30
-                                ? 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 font-black warning-30-card'
-                                : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
-                            }`}
-                            style={getSpanStyle(room.currentBooking.startTime, room.currentBooking.endTime)}
-                            title={`${room.currentBooking.title || room.currentBooking.company} (${timeDetails.remainingFormatted} left)`}
-                          >
-                            <span className="truncate flex items-center gap-1">
-                              <Briefcase className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{room.currentBooking.title || room.currentBooking.company}</span>
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Upcoming / Selected Date Events */}
-                        {otherEvents.map((ev) => (
-                          <div
-                            key={ev.id}
-                            onClick={() => onSelectRoom(room)}
-                            className="absolute h-7 rounded-lg cursor-pointer bg-amber-100/90 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 text-amber-950 dark:text-amber-100 text-[11px] font-bold flex items-center px-2 truncate shadow-sm hover:brightness-95 transition z-10"
-                            style={getSpanStyle(ev.startTime, ev.endTime)}
-                            title={`${ev.title || ev.company} (${new Date(ev.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${new Date(ev.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`}
-                          >
-                            <span className="truncate">{ev.title || ev.company}</span>
-                          </div>
-                        ))}
-
-                        {/* Unbooked Empty State */}
-                        {!isBookedNow && otherEvents.length === 0 && (
-                          <div className="text-[11px] text-[#718c06] dark:text-[#d4eb52] font-bold ml-3 flex items-center gap-1">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#8fae12] dark:bg-[#d4eb52]" />
-                            <span>No events scheduled</span>
-                          </div>
-                        )}
-
-                      </div>
-
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-
       </div>
-
-    </div>
+    </section>
   );
 }

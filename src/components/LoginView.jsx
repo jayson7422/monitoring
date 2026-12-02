@@ -1,14 +1,11 @@
 import React, { useState } from 'react';
 import {
-  Lock,
-  Mail,
   Eye,
   EyeOff,
-  ShieldCheck,
   ArrowRight,
   Sun,
   Moon,
-  AlertTriangle
+  AlertCircle
 } from 'lucide-react';
 import LaunchpadLogo from './LaunchpadLogo';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
@@ -45,7 +42,7 @@ export default function LoginView({ onLogin, theme, setTheme }) {
       setFieldErrors({
         user: true,
         pass: false,
-        message: 'Please enter your staff email address.'
+        message: 'Enter your staff email address.'
       });
       return;
     }
@@ -54,7 +51,7 @@ export default function LoginView({ onLogin, theme, setTheme }) {
       setFieldErrors({
         user: false,
         pass: true,
-        message: 'Please enter your password.'
+        message: 'Enter your password.'
       });
       return;
     }
@@ -92,24 +89,32 @@ export default function LoginView({ onLogin, theme, setTheme }) {
   const hasAnyError = Boolean(fieldErrors.message);
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-black text-slate-800 dark:text-white flex flex-col justify-between selection:bg-[#d4eb52] selection:text-slate-950 transition-colors duration-200 relative overflow-hidden">
+    <div className="min-h-dvh bg-canvas text-ink grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Architectural Brand Panel (Desktop) */}
+      <section
+        aria-label="Launchpad Coworking Overview"
+        className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#151513] text-[#f2f1eb] p-10 xl:p-12 border-r border-[#2a2a26] relative overflow-hidden"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-20"
+          style={{
+            backgroundImage: 'radial-gradient(#52524a 1px, transparent 1px)',
+            backgroundSize: '24px 24px'
+          }}
+        />
 
-      {/* Top Navbar with Theme Toggle */}
-      <header className="px-6 py-4 flex items-center justify-between max-w-6xl w-full mx-auto">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-[#c5d63c] border-2 border-[#a9b928] flex items-center justify-center shadow-md shadow-lime-500/20 shrink-0">
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="h-10 w-10 rounded-md bg-launchpad-lime flex items-center justify-center shrink-0">
             <LaunchpadLogo className="w-6 h-6" />
           </div>
-          <div
-            className="flex flex-col select-none leading-none"
-            style={{ fontFamily: "'Barlow Condensed', sans-serif" }}
-          >
-            <div className="w-[136px] flex justify-between text-sm font-bold text-slate-950 dark:text-[#c5d63c] uppercase">
+          <div className="flex flex-col select-none leading-none font-display">
+            <div className="w-[144px] flex justify-between text-[0.95rem] font-bold text-launchpad-lime uppercase">
               {'LAUNCHPAD'.split('').map((ch, i) => (
                 <span key={i}>{ch}</span>
               ))}
             </div>
-            <div className="w-[136px] flex justify-between text-sm font-bold text-slate-950 dark:text-[#c5d63c] uppercase mt-0.5">
+            <div className="w-[144px] flex justify-between text-[0.95rem] font-bold text-[#f2f1eb] uppercase mt-0.5">
               {'COWORKING'.split('').map((ch, i) => (
                 <span key={i}>{ch}</span>
               ))}
@@ -117,84 +122,114 @@ export default function LoginView({ onLogin, theme, setTheme }) {
           </div>
         </div>
 
-        <button
-          onClick={() => setTheme(isDark ? 'light' : 'dark')}
-          className="p-2 rounded-xl border transition flex items-center gap-1.5 text-xs font-bold bg-white hover:bg-slate-100 border-slate-200 text-slate-700 shadow-sm dark:bg-neutral-900 dark:border-neutral-800 dark:text-amber-300 dark:hover:bg-neutral-800"
-          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          aria-label="Toggle Theme"
-        >
-          {isDark ? (
-            <>
-              <Sun className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">Light</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 text-slate-700" />
-              <span className="hidden sm:inline">Dark</span>
-            </>
-          )}
-        </button>
-      </header>
+        <div className="relative z-10 space-y-6 max-w-md">
+          <div className="inline-flex items-center gap-2 text-xs font-mono text-launchpad-lime">
+            <span className="h-2 w-2 rounded-full bg-launchpad-lime" aria-hidden="true" />
+            <span>OPERATIONS DESK</span>
+          </div>
 
-      {/* Main Login Card Section */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className={`w-full max-w-md bg-white dark:bg-neutral-950 border ${hasAnyError ? 'border-red-300 dark:border-red-500/60' : 'border-slate-200 dark:border-neutral-800'} rounded-3xl shadow-xl dark:shadow-2xl p-6 sm:p-8 relative transition-all duration-200`}>
+          <h1 className="font-display text-4xl xl:text-5xl font-bold uppercase tracking-tight leading-[1.05] text-[#f2f1eb]">
+            Live Meeting Room Control
+          </h1>
 
-          {/* Top Brand Emblem */}
-          <div className="text-center mb-6">
-            <div className="inline-flex h-16 w-16 rounded-2xl bg-[#c5d63c] border-2 border-[#a9b928] p-2 items-center justify-center shadow-lg shadow-lime-500/25 mb-3 transform hover:scale-105 transition-transform">
-              <LaunchpadLogo className="w-11 h-11" />
+          <p className="text-sm text-[#a6a49b] leading-relaxed">
+            Real-time room occupancy across LP1, LP3, and One Griffinstone with per-room Google Calendar sync, client-arrival tracking, and wrap-up alerts.
+          </p>
+
+          <dl className="grid grid-cols-2 gap-4 pt-6 border-t border-[#2a2a26] text-xs">
+            <div>
+              <dt className="text-[#8a887f] font-mono uppercase">Locations</dt>
+              <dd className="text-[#f2f1eb] font-semibold mt-1">LP1 · LP3 · LPOG</dd>
             </div>
+            <div>
+              <dt className="text-[#8a887f] font-mono uppercase">Alert Stages</dt>
+              <dd className="text-[#f2f1eb] font-semibold mt-1">30m Wrap-up / 10m Final</dd>
+            </div>
+          </dl>
+        </div>
 
-            <div
-              className="flex flex-col items-center select-none leading-none mb-1"
-              style={{ fontFamily: "'Barlow Condensed', sans-serif" }}
-            >
-              <div className="w-[180px] flex justify-between text-lg font-bold text-slate-950 dark:text-[#c5d63c] uppercase">
+        <div className="relative z-10 text-xs text-[#8a887f] font-mono">
+          Launchpad Coworking Philippines
+        </div>
+      </section>
+
+      {/* Right Sign-In Column */}
+      <div className="lg:col-span-7 flex flex-col justify-between min-h-dvh">
+        <header className="px-6 sm:px-10 py-5 flex items-center justify-between border-b border-line lg:border-b-0">
+          <div className="flex items-center gap-3 lg:invisible">
+            <div className="h-9 w-9 rounded-md bg-launchpad-lime flex items-center justify-center shrink-0">
+              <LaunchpadLogo className="w-5 h-5" />
+            </div>
+            <div className="flex flex-col select-none leading-none font-display">
+              <div className="w-[128px] flex justify-between text-sm font-bold text-ink uppercase">
                 {'LAUNCHPAD'.split('').map((ch, i) => (
                   <span key={i}>{ch}</span>
                 ))}
               </div>
-              <div className="w-[180px] flex justify-between text-lg font-bold text-slate-950 dark:text-[#c5d63c] uppercase mt-0.5">
+              <div className="w-[128px] flex justify-between text-sm font-bold text-ink-secondary uppercase mt-0.5">
                 {'COWORKING'.split('').map((ch, i) => (
                   <span key={i}>{ch}</span>
                 ))}
               </div>
             </div>
-
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-300 text-[11px] font-bold mt-3">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#718c06] dark:text-[#d4eb52]" />
-              <span>Private Room Monitoring Portal</span>
-            </div>
-
-            <p className="text-xs text-slate-500 dark:text-neutral-400 mt-2">
-              Sign in with your Supabase staff account to monitor live meeting rooms.
-            </p>
           </div>
 
-          {/* Error Alert Banner */}
-          {hasAnyError && (
-            <div className="mb-5 p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-500/60 text-red-700 dark:text-red-300 text-xs flex items-center gap-3 shadow-md animate-shake">
-              <div className="h-8 w-8 rounded-xl bg-red-100 dark:bg-red-900/60 border border-red-300 dark:border-red-700 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400" />
-              </div>
-              <div className="flex-1 font-bold leading-tight">
-                <span>{fieldErrors.message}</span>
-              </div>
+          <button
+            type="button"
+            onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            className="px-3 py-1.5 rounded-md border border-line bg-surface hover:bg-subtle text-xs font-semibold text-ink-secondary hover:text-ink inline-flex items-center gap-1.5"
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {isDark ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
+                <span>Dark</span>
+              </>
+            )}
+          </button>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-6 sm:px-10 py-8">
+          <div className="w-full max-w-sm">
+            <div className="mb-8">
+              <p className="text-xs font-mono uppercase tracking-wider text-ink-muted mb-2">
+                Staff Portal
+              </p>
+              <h2 className="text-2xl font-bold tracking-tight text-ink">
+                Sign in to monitor rooms
+              </h2>
+              <p className="text-sm text-ink-secondary mt-1.5">
+                Use your authorized Launchpad staff credentials.
+              </p>
             </div>
-          )}
 
-          {/* Login Form */}
-          <form onSubmit={handleFormSubmit} className="space-y-4">
+            {hasAnyError && (
+              <div
+                id="login-error"
+                role="alert"
+                className="mb-6 p-3.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 border-l-[3px] border-l-rose-600 dark:border-l-rose-400 text-rose-900 dark:text-rose-200 text-xs flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="font-medium leading-relaxed">{fieldErrors.message}</span>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-neutral-300 uppercase tracking-wider mb-1.5">
-                Staff Email
-              </label>
-              <div className="relative">
-                <Mail className={`w-4 h-4 absolute left-3.5 top-3.5 transition-colors ${fieldErrors.user ? 'text-red-500' : 'text-slate-400'}`} />
+            <form onSubmit={handleFormSubmit} className="space-y-5" noValidate>
+              <div>
+                <label
+                  htmlFor="staff-email"
+                  className="block text-xs font-semibold text-ink mb-1.5"
+                >
+                  Staff email
+                </label>
                 <input
+                  id="staff-email"
+                  name="email"
                   type="email"
                   value={email}
                   onChange={(e) => {
@@ -204,77 +239,87 @@ export default function LoginView({ onLogin, theme, setTheme }) {
                     }
                   }}
                   placeholder="staff@launchpadcoworkingph.com"
-                  autoComplete="email"
-                  className={`w-full rounded-xl pl-10 pr-4 py-2.5 text-sm placeholder-slate-400 focus:outline-none transition font-medium ${
+                  autoComplete="username"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  aria-invalid={fieldErrors.user ? 'true' : 'false'}
+                  aria-describedby={fieldErrors.user && hasAnyError ? 'login-error' : undefined}
+                  required
+                  className={`w-full rounded-md px-3.5 py-2.5 text-sm bg-surface text-ink placeholder:text-ink-muted border transition-colors ${
                     fieldErrors.user
-                      ? 'bg-red-50/40 dark:bg-red-950/30 border-2 border-red-400 dark:border-red-500 text-red-900 dark:text-red-100 focus:border-red-500'
-                      : 'bg-slate-50 dark:bg-neutral-900 border border-slate-300 dark:border-neutral-800 text-slate-900 dark:text-white focus:border-[#718c06] dark:focus:border-[#d4eb52] focus:bg-white dark:focus:bg-neutral-900'
+                      ? 'border-rose-600 dark:border-rose-400'
+                      : 'border-line-strong hover:border-ink-muted focus:border-ink dark:focus:border-launchpad-lime'
                   }`}
-                  required
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-neutral-300 uppercase tracking-wider mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className={`w-4 h-4 absolute left-3.5 top-3.5 transition-colors ${fieldErrors.pass ? 'text-red-500' : 'text-slate-400'}`} />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (fieldErrors.pass || fieldErrors.message) {
-                      setFieldErrors(prev => ({ ...prev, pass: false, message: '' }));
-                    }
-                  }}
-                  placeholder="Enter your password"
-                  autoComplete="current-password"
-                  className={`w-full rounded-xl pl-10 pr-12 py-2.5 text-sm placeholder-slate-400 focus:outline-none transition font-medium ${
-                    fieldErrors.pass
-                      ? 'bg-red-50/40 dark:bg-red-950/30 border-2 border-red-400 dark:border-red-500 text-red-900 dark:text-red-100 focus:border-red-500'
-                      : 'bg-slate-50 dark:bg-neutral-900 border border-slate-300 dark:border-neutral-800 text-slate-900 dark:text-white focus:border-[#718c06] dark:focus:border-[#d4eb52] focus:bg-white dark:focus:bg-neutral-900'
-                  }`}
-                  required
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 transition"
-                  title={showPassword ? 'Hide password' : 'Show password'}
+              <div>
+                <label
+                  htmlFor="staff-password"
+                  className="block text-xs font-semibold text-ink mb-1.5"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="staff-password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.pass || fieldErrors.message) {
+                        setFieldErrors(prev => ({ ...prev, pass: false, message: '' }));
+                      }
+                    }}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    enterKeyHint="done"
+                    aria-invalid={fieldErrors.pass ? 'true' : 'false'}
+                    aria-describedby={fieldErrors.pass && hasAnyError ? 'login-error' : undefined}
+                    required
+                    className={`w-full rounded-md pl-3.5 pr-11 py-2.5 text-sm bg-surface text-ink placeholder:text-ink-muted border transition-colors ${
+                      fieldErrors.pass
+                        ? 'border-rose-600 dark:border-rose-400'
+                        : 'border-line-strong hover:border-ink-muted focus:border-ink dark:focus:border-launchpad-lime'
+                    }`}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded text-ink-muted hover:text-ink"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full mt-2 py-3 px-4 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] active:scale-[0.99] text-slate-950 font-extrabold text-sm shadow-md shadow-lime-500/25 border border-[#b8ce35] transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
-            >
-              {isLoading ? (
-                <div className="h-4 w-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <>
-                  <span>Sign In to Launchpad</span>
-                  <ArrowRight className="w-4 h-4 text-slate-950" />
-                </>
-              )}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-2.5 px-4 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-sm border border-[#aebf22] inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isLoading ? (
+                  <span className="h-4 w-4 border-2 border-launchpad-lime-ink border-t-transparent rounded-full animate-spin" aria-label="Signing in" />
+                ) : (
+                  <>
+                    <span>Sign In</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </main>
 
-        </div>
-      </main>
-
-      {/* Footer */}
-      <footer className="py-4 text-center text-xs text-slate-500 dark:text-neutral-400 max-w-6xl w-full mx-auto px-4">
-        <span>© Launchpad Coworking Philippines • Secured Room Monitoring System</span>
-      </footer>
-
+        <footer className="px-6 sm:px-10 py-4 text-xs text-ink-muted flex items-center justify-between border-t border-line lg:border-t-0">
+          <span>Secured Room Monitoring System</span>
+          <span className="font-mono">LP-MON</span>
+        </footer>
+      </div>
     </div>
   );
 }

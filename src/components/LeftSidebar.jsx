@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
-  Grid3X3,
-  Calendar,
+  LayoutGrid,
+  CalendarRange,
   Settings2,
   Volume2,
   VolumeX,
@@ -26,10 +26,43 @@ export default function LeftSidebar({
   onCloseMobile
 }) {
   const isDark = theme === 'dark';
+  const drawerRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = drawerRef.current;
+    if (!dialog) return;
+
+    if (isMobileOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isMobileOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isMobileOpen]);
+
+  // Safari fallback for closedby="any" light dismiss
+  useEffect(() => {
+    const dialog = drawerRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+
+    let pressedOutside = false;
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e) => { pressedOutside = isOutside(e); };
+    const onUp = (e) => { if (pressedOutside && isOutside(e)) dialog.close(); };
+
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, []);
 
   const navItems = [
-    { id: 'grid', label: 'Rooms Grid', icon: Grid3X3 },
-    { id: 'timeline', label: 'Timeline', icon: Calendar }
+    { id: 'grid', label: 'Rooms Grid', icon: LayoutGrid },
+    { id: 'timeline', label: 'Timeline', icon: CalendarRange }
   ];
 
   const handleNavClick = (id) => {
@@ -38,41 +71,56 @@ export default function LeftSidebar({
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full justify-between p-4">
+    <div className="flex flex-col h-full justify-between p-3.5">
       <div className="space-y-6">
-        {/* Mobile close header */}
-        <div className="flex items-center justify-between lg:hidden pb-2 border-b border-slate-200 dark:border-neutral-800">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
+        {/* Mobile Drawer Header */}
+        <div className="flex items-center justify-between lg:hidden pb-3 border-b border-line">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-muted">
             Navigation
           </span>
           <button
+            type="button"
             onClick={onCloseMobile}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-neutral-900"
+            aria-label="Close navigation menu"
+            className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-subtle"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Views Navigation */}
+        {/* Monitor Views */}
         <div>
-          <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-neutral-500">
-            Monitor Views
+          <div className="px-2.5 mb-2 text-xs font-mono uppercase tracking-wider text-ink-muted">
+            Views
           </div>
-          <nav className="space-y-1">
+          <nav aria-label="Monitor views" className="space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = viewMode === item.id;
               return (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => handleNavClick(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-semibold ${
                     isActive
-                      ? 'bg-[#d4eb52] text-slate-950 shadow-sm border border-[#b8ce35] dark:bg-[#d4eb52] dark:text-neutral-950 dark:border-transparent'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-900/70'
+                      ? 'bg-subtle text-ink'
+                      : 'text-ink-secondary hover:text-ink hover:bg-subtle/60'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-launchpad-olive dark:bg-launchpad-lime"
+                    />
+                  )}
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive ? 'text-launchpad-olive dark:text-launchpad-lime' : 'text-ink-muted'
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span>{item.label}</span>
                 </button>
               );
@@ -80,44 +128,45 @@ export default function LeftSidebar({
           </nav>
         </div>
 
-        {/* Settings & Controls */}
-        <div>
-          <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-neutral-500">
+        {/* Controls */}
+        <div className="pt-4 border-t border-line">
+          <div className="px-2.5 mb-2 text-xs font-mono uppercase tracking-wider text-ink-muted">
             Controls
           </div>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <button
+              type="button"
               onClick={() => {
                 onOpenCalendarSettings();
                 if (onCloseMobile) onCloseMobile();
               }}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-900/70 transition"
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-subtle/60"
             >
-              <span className="flex items-center gap-3">
-                <Settings2 className="w-4 h-4 shrink-0" />
-                <span>Calendar URLs</span>
+              <span className="flex items-center gap-2.5">
+                <Settings2 className="w-4 h-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                <span>Calendar Feeds</span>
               </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-300">
+              <span className="font-mono text-xs tabular-nums px-1.5 py-0.5 rounded bg-subtle text-ink border border-line">
                 {linkedRoomsCount}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={() => setSoundEnabled(!soundEnabled)}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-900/70 transition"
+              aria-pressed={soundEnabled}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-subtle/60"
             >
-              <span className="flex items-center gap-3">
+              <span className="flex items-center gap-2.5">
                 {soundEnabled ? (
-                  <Volume2 className="w-4 h-4 text-[#718c06] dark:text-[#c5d63c] shrink-0" />
+                  <Volume2 className="w-4 h-4 text-launchpad-olive dark:text-launchpad-lime shrink-0" aria-hidden="true" />
                 ) : (
-                  <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
+                  <VolumeX className="w-4 h-4 text-ink-muted shrink-0" aria-hidden="true" />
                 )}
                 <span>Audio Alerts</span>
               </span>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                soundEnabled
-                  ? 'bg-lime-100 text-lime-900 dark:bg-[#d4eb52]/20 dark:text-[#d4eb52]'
-                  : 'bg-slate-100 text-slate-500 dark:bg-neutral-900 dark:text-neutral-400'
+              <span className={`font-mono text-xs ${
+                soundEnabled ? 'text-launchpad-olive dark:text-launchpad-lime font-semibold' : 'text-ink-muted'
               }`}>
                 {soundEnabled ? 'On' : 'Muted'}
               </span>
@@ -127,66 +176,64 @@ export default function LeftSidebar({
               type="button"
               role="switch"
               aria-checked={isDark}
-              aria-label="Toggle Dark Mode"
-              title={isDark ? 'Dark Mode' : 'Light Mode'}
+              aria-label="Dark mode"
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
-              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900/70 transition cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-subtle/60"
             >
-              <span className="flex items-center gap-3">
+              <span className="flex items-center gap-2.5">
                 {isDark ? (
-                  <Moon className="w-4 h-4 text-[#A3B174] shrink-0" />
+                  <Moon className="w-4 h-4 text-launchpad-lime shrink-0" aria-hidden="true" />
                 ) : (
-                  <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                  <Sun className="w-4 h-4 text-ink-muted shrink-0" aria-hidden="true" />
                 )}
-                <span>Theme</span>
+                <span>Dark Mode</span>
               </span>
 
               <span
                 aria-hidden="true"
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-                  isDark ? 'bg-[#A3B174]' : 'bg-slate-200'
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors border ${
+                  isDark
+                    ? 'bg-launchpad-lime border-[#aebf22]'
+                    : 'bg-subtle border-line-strong'
                 }`}
               >
                 <span
-                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
-                    isDark ? 'translate-x-5' : 'translate-x-0'
+                  className={`block h-3.5 w-3.5 rounded-full transition-transform ${
+                    isDark
+                      ? 'translate-x-4 bg-launchpad-lime-ink'
+                      : 'translate-x-0 bg-ink-secondary'
                   }`}
-                >
-                  {isDark ? (
-                    <Moon className="w-3 h-3 text-[#3F4736]" />
-                  ) : (
-                    <Sun className="w-3 h-3 text-amber-500" />
-                  )}
-                </span>
+                />
               </span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Bottom User & Logout */}
+      {/* Staff Profile & Sign Out */}
       {currentUser && (
-        <div className="pt-4 border-t border-slate-200 dark:border-neutral-800 space-y-2">
-          <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <div className="h-8 w-8 rounded-full bg-slate-100 dark:bg-neutral-900 text-[#6e820f] dark:text-[#c5d63c] border border-slate-200 dark:border-neutral-800 font-bold flex items-center justify-center text-xs shrink-0">
-              {currentUser.avatar || 'A'}
+        <div className="pt-3.5 border-t border-line space-y-2">
+          <div className="flex items-center gap-2.5 px-2 py-1">
+            <div className="h-8 w-8 rounded-md bg-subtle border border-line text-ink font-mono font-bold flex items-center justify-center text-xs shrink-0">
+              {currentUser.avatar || 'S'}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+              <div className="text-xs font-semibold text-ink truncate">
                 {currentUser.name || currentUser.username}
               </div>
-              <div className="text-[10px] text-slate-500 dark:text-neutral-400 truncate">
+              <div className="text-xs text-ink-muted truncate">
                 {currentUser.role || 'Staff'}
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30 transition"
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>Log Out</span>
+            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Sign Out</span>
           </button>
         </div>
       )}
@@ -195,25 +242,25 @@ export default function LeftSidebar({
 
   return (
     <>
-      {/* Desktop Fixed Left Sidebar */}
-      <aside className="hidden lg:block w-56 shrink-0 bg-white dark:bg-neutral-950/90 border-r border-slate-200/80 dark:border-neutral-800">
-        <div className="sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto">
+      {/* Desktop Fixed Left Rail */}
+      <aside className="hidden lg:block w-56 shrink-0 bg-surface border-r border-line">
+        <div className="sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto">
           {sidebarContent}
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
-      {isMobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
-            onClick={onCloseMobile}
-          />
-          <aside className="relative w-64 max-w-[80vw] bg-white dark:bg-neutral-950 h-full shadow-2xl border-r border-slate-200 dark:border-neutral-800 z-10">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
+      {/* Mobile Native Dialog Drawer */}
+      <dialog
+        ref={drawerRef}
+        closedby="any"
+        aria-label="Navigation menu"
+        onClose={() => {
+          if (isMobileOpen && onCloseMobile) onCloseMobile();
+        }}
+        className="app-drawer lg:hidden"
+      >
+        {sidebarContent}
+      </dialog>
     </>
   );
 }

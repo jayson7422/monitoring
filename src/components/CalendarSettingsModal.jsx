@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import {
   X,
   Calendar,
@@ -40,6 +40,9 @@ function RoomCalendarSettingsRow({
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
+  const secretId = useId();
+  const publicId = useId();
+
   useEffect(() => {
     setPublicCalendarId(serverConfig?.publicCalendarId || room.googleCalendarUrl || '');
     setSyncEnabled(
@@ -80,84 +83,78 @@ function RoomCalendarSettingsRow({
   };
 
   return (
-    <div
-      className={`p-3.5 rounded-2xl border transition ${
-        isBeingEdited
-          ? 'bg-lime-50/50 border-[#b8ce35] dark:bg-[#d4eb52]/10 dark:border-[#d4eb52]/50'
-          : 'bg-slate-50 dark:bg-neutral-900/50 border-slate-200 dark:border-neutral-800'
+    <li
+      className={`px-4 py-3.5 transition-colors ${
+        isBeingEdited ? 'bg-launchpad-olive-soft/45 dark:bg-launchpad-lime/10' : 'bg-surface'
       }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-neutral-800 text-slate-800 dark:text-neutral-200 shrink-0">
+            <span className="font-mono text-xs font-semibold text-ink-muted shrink-0">
               {room.code}
             </span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+            <span className="text-xs font-bold text-ink truncate">
               {room.shortName || room.name}
             </span>
             {hasSecret && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 dark:bg-[#d4eb52]/15 dark:text-[#d4eb52]">
-                <ShieldCheck className="w-3 h-3" />
-                Secret ICS Saved
+              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold px-1.5 py-0.5 rounded bg-launchpad-olive-soft/80 text-launchpad-olive dark:bg-launchpad-lime/15 dark:text-launchpad-lime border border-launchpad-olive/20 dark:border-launchpad-lime/25">
+                <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                <span>Secret ICS</span>
               </span>
             )}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1 flex flex-wrap items-center gap-2">
+          <div className="text-xs text-ink-muted mt-0.5 flex flex-wrap items-center gap-1.5">
             <span>{room.floor}</span>
-            <span>•</span>
-            <span>{room.capacity} seats</span>
-            <span>•</span>
-            <span className={isLinked ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-slate-400'}>
-              {isLinked ? (syncEnabled ? 'Calendar configured' : 'Sync disabled') : 'No calendar linked'}
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">{room.capacity} seats</span>
+            <span aria-hidden="true">·</span>
+            <span className={isLinked ? 'text-ink-secondary font-medium' : 'text-ink-muted'}>
+              {isLinked ? (syncEnabled ? 'Configured' : 'Sync paused') : 'Unlinked'}
             </span>
           </div>
           {status?.state === 'error' && status.error && (
-            <div className="text-[10px] text-red-600 dark:text-red-400 font-medium mt-1">
+            <div className="text-xs text-rose-700 dark:text-rose-400 font-medium mt-1">
               {status.error}
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-center">
           {status?.state === 'synced' ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-[#d4eb52]/20 dark:text-[#d4eb52]">
-              <CheckCircle2 className="w-3 h-3" />
-              <span>{status.count} {status.count === 1 ? 'event' : 'events'}</span>
+            <span className="font-mono text-xs font-semibold text-launchpad-olive dark:text-launchpad-lime tabular-nums mr-1">
+              {status.count} {status.count === 1 ? 'event' : 'events'}
             </span>
           ) : status?.state === 'disabled' ? (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 dark:bg-neutral-800 dark:text-neutral-400">
-              Disabled
-            </span>
+            <span className="font-mono text-xs text-ink-muted mr-1">Paused</span>
           ) : status?.state === 'error' ? (
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300"
+              className="font-mono text-xs font-semibold text-rose-700 dark:text-rose-400 mr-1"
               title={status.error}
             >
-              <AlertTriangle className="w-3 h-3" />
-              <span>Sync Error</span>
+              Error
             </span>
-          ) : (
-            <span className="text-[10px] text-slate-400 font-medium px-1.5">Unlinked</span>
-          )}
+          ) : null}
 
           <button
             type="button"
             onClick={() => setIsExpanded(prev => !prev)}
-            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-xs font-bold text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition flex items-center gap-1"
+            aria-expanded={isExpanded}
+            className="px-2.5 py-1.5 rounded-md bg-surface hover:bg-subtle border border-line-strong text-xs font-semibold text-ink inline-flex items-center gap-1"
           >
-            <Calendar className="w-3.5 h-3.5 text-[#718c06] dark:text-[#d4eb52]" />
+            <Calendar className="w-3.5 h-3.5 text-launchpad-olive dark:text-launchpad-lime" aria-hidden="true" />
             <span>Calendar</span>
-            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
           </button>
 
           <button
             type="button"
             onClick={() => onEditRoom(room)}
-            className="p-1.5 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition"
+            className="p-1.5 rounded-md bg-surface hover:bg-subtle border border-line text-ink-secondary hover:text-ink"
             title="Edit room metadata"
+            aria-label={`Edit ${room.name}`}
           >
-            <Edit3 className="w-3.5 h-3.5" />
+            <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
           {publicCalendarId.trim() && (
@@ -165,10 +162,11 @@ function RoomCalendarSettingsRow({
               href={getGoogleCalendarViewUrl(publicCalendarId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="p-1.5 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition"
+              className="p-1.5 rounded-md bg-surface hover:bg-subtle border border-line text-ink-muted hover:text-ink"
               title="Open in Google Calendar"
+              aria-label={`Open ${room.name} in Google Calendar`}
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           )}
 
@@ -176,59 +174,64 @@ function RoomCalendarSettingsRow({
             <button
               type="button"
               onClick={() => onDeleteRoom(room.id)}
-              className="p-1.5 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition"
+              className="p-1.5 rounded-md bg-surface hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-line text-ink-muted hover:text-rose-700 dark:hover:text-rose-400"
               title="Delete room"
+              aria-label={`Delete ${room.name}`}
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
 
       {isExpanded && (
-        <div className="mt-3.5 pt-3.5 border-t border-slate-200/80 dark:border-neutral-800 space-y-3">
+        <div className="mt-3.5 pt-3.5 border-t border-line space-y-3 bg-elevated -mx-4 px-4 pb-1 -mb-1">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
+              <label htmlFor={secretId} className="block text-xs font-semibold text-ink-secondary mb-1">
                 Secret iCal URL (server-side only)
               </label>
               <input
+                id={secretId}
                 type="password"
                 value={secretIcsInput}
                 onChange={(e) => setSecretIcsInput(e.target.value)}
                 placeholder={
                   hasSecret
-                    ? `Saved (${serverConfig.secretUrlMasked}) — enter new URL to replace`
-                    : 'https://calendar.google.com/calendar/ical/.../private-.../basic.ics'
+                    ? `Saved (${serverConfig.secretUrlMasked}) — paste to replace`
+                    : 'https://calendar.google.com/calendar/ical/.../basic.ics'
                 }
                 autoComplete="off"
-                className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
+                spellCheck={false}
+                className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
+              <label htmlFor={publicId} className="block text-xs font-semibold text-ink-secondary mb-1">
                 Public Calendar ID
               </label>
               <input
+                id={publicId}
                 type="text"
                 value={publicCalendarId}
                 onChange={(e) => setPublicCalendarId(e.target.value)}
                 placeholder="c_...@group.calendar.google.com"
-                className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
+                spellCheck={false}
+                className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
               />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700 dark:text-neutral-200">
+            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-ink">
               <input
                 type="checkbox"
                 checked={syncEnabled}
                 onChange={(e) => setSyncEnabled(e.target.checked)}
-                className="w-4 h-4 rounded accent-[#718c06]"
+                className="w-4 h-4 rounded"
               />
-              <span>Enable Calendar Synchronization</span>
+              <span>Enable calendar synchronization</span>
             </label>
 
             <div className="flex items-center gap-2">
@@ -237,7 +240,7 @@ function RoomCalendarSettingsRow({
                   type="button"
                   onClick={() => handleSave(true)}
                   disabled={isSaving}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-neutral-700 text-xs font-bold text-slate-600 dark:text-neutral-300 hover:bg-slate-200/60 dark:hover:bg-neutral-800 transition"
+                  className="px-3 py-1.5 rounded-md border border-line-strong bg-surface hover:bg-subtle text-xs font-semibold text-ink-secondary hover:text-ink disabled:opacity-60"
                 >
                   Clear Secret
                 </button>
@@ -246,9 +249,9 @@ function RoomCalendarSettingsRow({
                 type="button"
                 onClick={() => handleSave(false)}
                 disabled={isSaving}
-                className="px-3.5 py-1.5 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs border border-[#b8ce35] transition disabled:opacity-60 flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] disabled:opacity-60 inline-flex items-center gap-1.5"
               >
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{isSaving ? 'Saving...' : 'Save Settings'}</span>
               </button>
             </div>
@@ -256,10 +259,11 @@ function RoomCalendarSettingsRow({
 
           {feedback && (
             <div
-              className={`text-xs px-3 py-2 rounded-xl border ${
+              role={feedback.type === 'error' ? 'alert' : 'status'}
+              className={`text-xs px-3 py-2 rounded-md border border-l-[3px] ${
                 feedback.type === 'error'
-                  ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-500/30 dark:text-red-300'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-[#d4eb52]/10 dark:border-[#d4eb52]/30 dark:text-[#d4eb52]'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 border-l-rose-600 text-rose-800 dark:text-rose-200'
+                  : 'bg-surface border-line border-l-launchpad-olive dark:border-l-launchpad-lime text-ink'
               }`}
             >
               {feedback.text}
@@ -267,7 +271,7 @@ function RoomCalendarSettingsRow({
           )}
         </div>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -299,7 +303,41 @@ export default function CalendarSettingsModal({
   const [roomType, setRoomType] = useState('Meeting Room');
   const [isSubmittingRoom, setIsSubmittingRoom] = useState(false);
 
+  const dialogRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (isOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  // Fallback for browsers without <dialog closedby="any">
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+
+    let pressedOutside = false;
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e) => { pressedOutside = isOutside(e); };
+    const onUp = (e) => { if (pressedOutside && isOutside(e)) dialog.close(); };
+
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
@@ -310,8 +348,6 @@ export default function CalendarSettingsModal({
     }
     wasOpenRef.current = isOpen;
   }, [isOpen, calendarConfig, rooms.length]);
-
-  if (!isOpen) return null;
 
   const linkedCount = rooms.filter((r) => {
     const cfg = roomCalendarConfigs[r.id];
@@ -386,262 +422,276 @@ export default function CalendarSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <dialog
+      ref={dialogRef}
+      closedby="any"
+      aria-labelledby={titleId}
+      onClose={() => {
+        if (isOpen && onClose) onClose();
+      }}
+      className="app-dialog w-[min(50rem,calc(100vw-2rem))]"
+    >
+      {/* Header */}
+      <div className="px-6 py-4 border-b border-line bg-elevated flex items-start justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-md bg-launchpad-lime flex items-center justify-center shrink-0">
+            <Calendar className="w-4 h-4 text-launchpad-lime-ink" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h1 id={titleId} className="text-base font-bold text-ink">
+              Room Calendar Feeds &amp; Sync
+            </h1>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Configure an independent Secret iCal URL, Public Calendar ID, and sync toggle per room.
+            </p>
+          </div>
+        </div>
 
-        {/* Header */}
-        <div className="p-6 border-b border-slate-200 dark:border-neutral-800 flex items-start justify-between bg-slate-50 dark:bg-neutral-900">
-          <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-[#d4eb52] border-2 border-[#b8ce35] flex items-center justify-center shadow-sm shrink-0">
-              <Calendar className="w-5 h-5 text-slate-950" />
-            </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                Room-Specific Google Calendar Settings
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
-                Configure an independent Secret iCal URL, Public Calendar ID, and sync toggle for each room.
-              </p>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close calendar settings"
+          className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-subtle shrink-0"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="p-6 space-y-5 overflow-y-auto">
+        {/* Status & Sync All Bar */}
+        <div className={`p-3.5 rounded-md border border-l-[3px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          linkedCount > 0
+            ? 'bg-elevated border-line border-l-launchpad-olive dark:border-l-launchpad-lime'
+            : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 border-l-amber-600 dark:border-l-amber-400'
+        }`}>
+          <div className="flex items-start gap-2.5 min-w-0">
+            {linkedCount > 0 ? (
+              <CheckCircle2 className="w-4 h-4 text-launchpad-olive dark:text-launchpad-lime shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+            )}
+            <div className="text-xs min-w-0">
+              <div className="font-bold text-ink">
+                {linkedCount > 0
+                  ? `${linkedCount} of ${rooms.length} Rooms Configured`
+                  : 'No Room Calendars Configured Yet'}
+              </div>
+              <div className="text-ink-secondary mt-0.5">
+                {linkedCount > 0
+                  ? `Each room syncs independently using its own credentials.${lastSyncTime ? ` Last synced ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}`
+                  : 'Select Calendar on any room below to set its Secret iCal URL or Public Calendar ID.'}
+              </div>
             </div>
           </div>
 
           <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-neutral-800 transition"
+            type="button"
+            onClick={() => handleSaveGlobalInterval(true)}
+            disabled={isSyncing}
+            className="px-3 py-1.5 rounded-md bg-surface hover:bg-subtle border border-line-strong text-xs font-semibold text-ink inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
           >
-            <X className="w-5 h-5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{isSyncing ? 'Syncing...' : 'Sync All Rooms'}</span>
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6 space-y-5 overflow-y-auto">
+        {/* Global Polling Cadence */}
+        <div className="flex flex-wrap items-center justify-between gap-4 px-3.5 py-3 rounded-md bg-elevated border border-line">
+          <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-ink">
+            <input
+              type="checkbox"
+              checked={autoSyncEnabled}
+              onChange={(e) => setAutoSyncEnabled(e.target.checked)}
+              className="w-4 h-4 rounded"
+            />
+            <span>Automatic background polling</span>
+          </label>
 
-          {/* Status & Sync Now Banner */}
-          <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            linkedCount > 0
-              ? 'bg-emerald-50/70 border-emerald-200 dark:bg-[#d4eb52]/10 dark:border-[#d4eb52]/30'
-              : 'bg-amber-50/80 border-amber-200 dark:bg-amber-950/20 dark:border-amber-500/30'
-          }`}>
-            <div className="flex items-start gap-2.5">
-              {linkedCount > 0 ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-[#d4eb52] shrink-0 mt-0.5" />
-              ) : (
-                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              )}
-              <div className="text-xs">
-                <div className="font-bold text-slate-900 dark:text-white">
-                  {linkedCount > 0
-                    ? `${linkedCount} of ${rooms.length} Rooms Configured`
-                    : 'No Room Calendars Configured Yet'}
-                </div>
-                <div className="text-slate-600 dark:text-neutral-400 mt-0.5">
-                  {linkedCount > 0
-                    ? `Each room syncs independently using its own credentials.${lastSyncTime ? ` Last synced: ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}`
-                    : 'Click Calendar on any room below to set its Secret iCal URL or Public Calendar ID.'}
-                </div>
+          <div className="flex items-center gap-2 text-xs">
+            <Clock className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+            <label htmlFor="sync-interval" className="text-ink-secondary font-medium">
+              Interval:
+            </label>
+            <select
+              id="sync-interval"
+              value={syncIntervalSeconds}
+              onChange={(e) => setSyncIntervalSeconds(Number(e.target.value))}
+              disabled={!autoSyncEnabled}
+              className="bg-surface border border-line-strong rounded-md px-2.5 py-1 text-xs font-semibold text-ink disabled:opacity-50"
+            >
+              <option value={15}>15 seconds</option>
+              <option value={30}>30 seconds</option>
+              <option value={60}>1 minute</option>
+              <option value={300}>5 minutes</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => handleSaveGlobalInterval(false)}
+              className="px-2.5 py-1 rounded-md bg-surface hover:bg-subtle border border-line-strong text-xs font-semibold text-ink"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+
+        {/* Add / Edit Room Metadata Form */}
+        {formMode && (
+          <form
+            onSubmit={handleRoomFormSubmit}
+            className="p-4 rounded-md bg-elevated border border-line-strong space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-mono font-bold text-ink uppercase tracking-wider">
+                {formMode === 'add' ? 'Add New Room' : `Edit Room (${roomCode})`}
+              </h2>
+              <button
+                type="button"
+                onClick={closeRoomForm}
+                className="text-xs font-semibold text-ink-muted hover:text-ink"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label htmlFor="room-name" className="block text-xs font-semibold text-ink-secondary mb-1">
+                  Room Name
+                </label>
+                <input
+                  id="room-name"
+                  type="text"
+                  value={roomName}
+                  onChange={(e) => setRoomName(e.target.value)}
+                  placeholder="e.g. Astra 1"
+                  required
+                  className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="room-code" className="block text-xs font-semibold text-ink-secondary mb-1">
+                  Room Code
+                </label>
+                <input
+                  id="room-code"
+                  type="text"
+                  value={roomCode}
+                  onChange={(e) => setRoomCode(e.target.value)}
+                  placeholder="e.g. LP3-A1"
+                  required
+                  spellCheck={false}
+                  className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="room-capacity" className="block text-xs font-semibold text-ink-secondary mb-1">
+                  Seats
+                </label>
+                <input
+                  id="room-capacity"
+                  type="number"
+                  min="1"
+                  inputMode="numeric"
+                  value={roomCapacity}
+                  onChange={(e) => setRoomCapacity(e.target.value)}
+                  className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink"
+                />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="room-floor" className="block text-xs font-semibold text-ink-secondary mb-1">
+                  Location / Floor
+                </label>
+                <input
+                  id="room-floor"
+                  type="text"
+                  value={roomFloor}
+                  onChange={(e) => setRoomFloor(e.target.value)}
+                  placeholder="e.g. Launchpad Suite (LP3)"
+                  className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="room-type" className="block text-xs font-semibold text-ink-secondary mb-1">
+                  Room Type
+                </label>
+                <input
+                  id="room-type"
+                  type="text"
+                  value={roomType}
+                  onChange={(e) => setRoomType(e.target.value)}
+                  placeholder="e.g. Meeting Room"
+                  className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={closeRoomForm}
+                className="px-3 py-1.5 rounded-md text-xs font-semibold text-ink-secondary hover:bg-subtle hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingRoom}
+                className="px-4 py-1.5 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isSubmittingRoom ? 'Saving...' : formMode === 'add' ? 'Create Room' : 'Save Room'}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Dynamic Per-Room Calendar Settings List */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-mono uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5 text-launchpad-olive dark:text-launchpad-lime" aria-hidden="true" />
+              <span>Rooms &amp; Independent Feeds ({rooms.length})</span>
+            </h2>
 
             <button
               type="button"
-              onClick={() => handleSaveGlobalInterval(true)}
-              disabled={isSyncing}
-              className="px-3.5 py-2 rounded-xl bg-white dark:bg-neutral-900 hover:bg-slate-100 dark:hover:bg-neutral-800 border border-slate-200 dark:border-neutral-800 text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5 shrink-0 shadow-sm disabled:opacity-60"
+              onClick={openAddForm}
+              className="px-3 py-1.5 rounded-md bg-subtle hover:bg-line/70 border border-line text-xs font-semibold text-ink inline-flex items-center gap-1.5"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing...' : 'Sync All Rooms'}</span>
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Add Room</span>
             </button>
           </div>
 
-          {/* Background Polling Cadence */}
-          <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800">
-            <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-slate-700 dark:text-neutral-200">
-              <input
-                type="checkbox"
-                checked={autoSyncEnabled}
-                onChange={(e) => setAutoSyncEnabled(e.target.checked)}
-                className="w-4 h-4 rounded accent-[#718c06]"
-              />
-              <span>Automatic Background Polling</span>
-            </label>
-
-            <div className="flex items-center gap-2 text-xs">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-slate-600 dark:text-neutral-400 font-medium">Interval:</span>
-              <select
-                value={syncIntervalSeconds}
-                onChange={(e) => setSyncIntervalSeconds(Number(e.target.value))}
-                disabled={!autoSyncEnabled}
-                className="bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-800 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 dark:text-white disabled:opacity-50"
-              >
-                <option value={15}>15 seconds</option>
-                <option value={30}>30 seconds</option>
-                <option value={60}>1 minute</option>
-                <option value={300}>5 minutes</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => handleSaveGlobalInterval(false)}
-                className="px-2.5 py-1 rounded-lg bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 text-xs font-bold text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition"
-              >
-                Apply
-              </button>
+          {rooms.length === 0 ? (
+            <div className="p-6 rounded-md bg-elevated border border-line text-center text-xs text-ink-secondary">
+              No rooms found in your Supabase <code className="font-mono text-ink">rooms</code> table yet. Click <strong>Add Room</strong> above or run <code className="font-mono text-ink">supabase/schema.sql</code>.
             </div>
-          </div>
-
-          {/* Add / Edit Room Metadata Form */}
-          {formMode && (
-            <form
-              onSubmit={handleRoomFormSubmit}
-              className="p-4 rounded-2xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 space-y-3.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
-                  {formMode === 'add' ? 'Add New Room' : `Edit Room (${roomCode})`}
-                </span>
-                <button
-                  type="button"
-                  onClick={closeRoomForm}
-                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-white"
-                >
-                  Cancel
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
-                    Room Name
-                  </label>
-                  <input
-                    type="text"
-                    value={roomName}
-                    onChange={(e) => setRoomName(e.target.value)}
-                    placeholder="e.g. Astra 1"
-                    required
-                    className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
-                    Room Code / ID
-                  </label>
-                  <input
-                    type="text"
-                    value={roomCode}
-                    onChange={(e) => setRoomCode(e.target.value)}
-                    placeholder="e.g. LP3-A1"
-                    required
-                    className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
-                    Seats
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={roomCapacity}
-                    onChange={(e) => setRoomCapacity(e.target.value)}
-                    className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
-                    Location / Floor
-                  </label>
-                  <input
-                    type="text"
-                    value={roomFloor}
-                    onChange={(e) => setRoomFloor(e.target.value)}
-                    placeholder="e.g. Launchpad Suite (LP3)"
-                    className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-neutral-400 mb-1">
-                    Room Type
-                  </label>
-                  <input
-                    type="text"
-                    value={roomType}
-                    onChange={(e) => setRoomType(e.target.value)}
-                    placeholder="e.g. Meeting Room"
-                    className="w-full rounded-xl bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#718c06] dark:focus:border-[#d4eb52]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={closeRoomForm}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-neutral-300 hover:bg-slate-200/60 dark:hover:bg-neutral-800 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingRoom}
-                  className="px-4 py-2 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs border border-[#b8ce35] transition disabled:opacity-60 flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{isSubmittingRoom ? 'Saving...' : formMode === 'add' ? 'Create Room' : 'Save Room'}</span>
-                </button>
-              </div>
-            </form>
+          ) : (
+            <ul className="border border-line rounded-md divide-y divide-line overflow-hidden">
+              {rooms.map((room) => (
+                <RoomCalendarSettingsRow
+                  key={room.id}
+                  room={room}
+                  serverConfig={roomCalendarConfigs[room.id]}
+                  status={roomSyncStatuses?.[room.id]}
+                  isBeingEdited={formMode === 'edit' && editingRoomId === room.id}
+                  onSaveRoomCalendarSettings={onSaveRoomCalendarSettings}
+                  onEditRoom={openEditForm}
+                  onDeleteRoom={onDeleteRoom}
+                />
+              ))}
+            </ul>
           )}
-
-          {/* Dynamic Per-Room Calendar Settings List */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-slate-700 dark:text-neutral-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-[#718c06] dark:text-[#d4eb52]" />
-                <span>Rooms &amp; Independent Calendar Feeds ({rooms.length})</span>
-              </h3>
-
-              <button
-                type="button"
-                onClick={openAddForm}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-xs font-bold text-slate-800 dark:text-white transition flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Room</span>
-              </button>
-            </div>
-
-            {rooms.length === 0 ? (
-              <div className="p-6 rounded-2xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-center text-xs text-slate-500 dark:text-neutral-400">
-                No rooms found in your Supabase <code className="font-mono">rooms</code> table yet. Click <strong>Add Room</strong> above or run <code className="font-mono">supabase/schema.sql</code>.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {rooms.map((room) => (
-                  <RoomCalendarSettingsRow
-                    key={room.id}
-                    room={room}
-                    serverConfig={roomCalendarConfigs[room.id]}
-                    status={roomSyncStatuses?.[room.id]}
-                    isBeingEdited={formMode === 'edit' && editingRoomId === room.id}
-                    onSaveRoomCalendarSettings={onSaveRoomCalendarSettings}
-                    onEditRoom={openEditForm}
-                    onDeleteRoom={onDeleteRoom}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-        </div>
-
+        </section>
       </div>
-    </div>
+    </dialog>
   );
 }

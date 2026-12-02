@@ -73,20 +73,65 @@ function formatSupabaseUser(user) {
 }
 
 export default function App() {
-  // Theme Mode: 'light' (default) or 'dark'
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('launchpad-theme') || 'light';
+  // Theme Mode: follows system preference by default; manual toggle stores override only when diverging from system
+  const getSystemTheme = () =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+
+  const [themeOverride, setThemeOverride] = useState(() => {
+    try {
+      const saved = localStorage.getItem('launchpad-theme');
+      return saved === 'light' || saved === 'dark' ? saved : null;
+    } catch {
+      return null;
+    }
   });
+  const [systemTheme, setSystemTheme] = useState(getSystemTheme);
+  const theme = themeOverride || systemTheme;
+
+  const setTheme = useCallback((nextScheme) => {
+    const osScheme = getSystemTheme();
+    if (nextScheme === osScheme) {
+      setThemeOverride(null);
+      try {
+        localStorage.removeItem('launchpad-theme');
+      } catch {}
+    } else {
+      setThemeOverride(nextScheme);
+      try {
+        localStorage.setItem('launchpad-theme', nextScheme);
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const onSystemChange = (e) => setSystemTheme(e.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onSystemChange);
+
+    const onStorage = (e) => {
+      if (e.key === 'launchpad-theme') {
+        setThemeOverride(e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : null);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      mq.removeEventListener('change', onSystemChange);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+    root.classList.toggle('dark', theme === 'dark');
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) {
+      meta.setAttribute('content', themeOverride || 'light dark');
     }
-    localStorage.setItem('launchpad-theme', theme);
-  }, [theme]);
+  }, [theme, themeOverride]);
 
   // Authenticated user session state (managed by Supabase Auth)
   const [currentUser, setCurrentUser] = useState(null);
@@ -700,8 +745,8 @@ export default function App() {
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-stone-50 dark:bg-black flex items-center justify-center">
-        <div className="h-8 w-8 border-2 border-[#c5d63c] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-dvh bg-canvas flex items-center justify-center">
+        <div className="h-7 w-7 border-2 border-launchpad-olive dark:border-launchpad-lime border-t-transparent rounded-full animate-spin" aria-label="Loading" />
       </div>
     );
   }
@@ -728,7 +773,7 @@ export default function App() {
   });
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-black text-slate-800 dark:text-white flex flex-col font-sans selection:bg-[#d4eb52] selection:text-slate-950 transition-colors duration-200">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col font-sans">
 
       {/* Top Sticky Header */}
       <Header
@@ -757,34 +802,35 @@ export default function App() {
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
-        {/* Middle Content: Only Search Bar & Rooms */}
+        {/* Middle Content: Search Bar & Rooms */}
         <main className="flex-1 min-w-0 px-4 lg:px-6 py-5 space-y-5">
 
           {isDbLoading ? (
-            <div className="bg-white dark:bg-neutral-950 rounded-3xl p-14 text-center max-w-2xl mx-auto my-8">
-              <div className="h-8 w-8 border-2 border-[#c5d63c] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-xs font-semibold text-slate-500 dark:text-neutral-400">
+            <div className="bg-surface border border-line rounded-lg p-12 text-center max-w-xl mx-auto my-8">
+              <div className="h-7 w-7 border-2 border-launchpad-olive dark:border-launchpad-lime border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+              <p className="text-xs font-medium text-ink-secondary">
                 Loading rooms from Supabase...
               </p>
             </div>
           ) : linkedRooms.length === 0 ? (
             /* Clean Onboarding Empty State when no rooms have a calendar URL */
-            <div className="bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 rounded-3xl p-10 sm:p-14 text-center shadow-sm max-w-2xl mx-auto my-8">
-              <div className="inline-flex h-16 w-16 rounded-2xl bg-[#c5d63c] border-2 border-[#a9b928] p-2 items-center justify-center shadow-lg shadow-lime-500/20 mb-4">
-                <LaunchpadLogo className="w-11 h-11" />
+            <div className="bg-surface border border-line rounded-lg p-8 sm:p-12 max-w-xl mx-auto my-8">
+              <div className="h-11 w-11 rounded-md bg-launchpad-lime flex items-center justify-center mb-5">
+                <LaunchpadLogo className="w-7 h-7" />
               </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h1 className="text-lg font-bold text-ink">
                 No Linked Meeting Rooms Yet
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-neutral-400 mt-2 max-w-md mx-auto leading-relaxed">
-                Only rooms linked to a Google Calendar Public URL are shown on the monitoring dashboard. Add at least one room&apos;s Google Calendar Public URL (or iCal address) to begin live monitoring.
+              </h1>
+              <p className="text-sm text-ink-secondary mt-2 leading-relaxed max-w-md">
+                Only rooms configured with a Secret iCal URL or Public Calendar ID appear on the monitoring dashboard. Configure at least one room feed to begin live monitoring.
               </p>
               <button
+                type="button"
                 onClick={() => setIsCalendarSettingsOpen(true)}
-                className="mt-6 px-5 py-3 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 font-bold text-xs shadow-md shadow-lime-500/20 border border-[#b8ce35] transition inline-flex items-center gap-2"
+                className="mt-6 px-4 py-2.5 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] inline-flex items-center gap-2"
               >
-                <Settings2 className="w-4 h-4" />
-                <span>Link Room Calendar URLs</span>
+                <Settings2 className="w-4 h-4" aria-hidden="true" />
+                <span>Configure Room Calendar Feeds</span>
               </button>
             </div>
           ) : (
@@ -802,21 +848,24 @@ export default function App() {
                 />
               )}
 
-              {/* Search & Filter Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-neutral-950/90 border border-slate-200 dark:border-neutral-800 p-3.5 rounded-2xl shadow-sm">
+              {/* Search & Filter Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-4 border-b border-line">
                 <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                  <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                   <input
-                    type="text"
-                    placeholder="Search by company, meeting title, room name, or code..."
+                    type="search"
+                    enterKeyHint="search"
+                    aria-label="Search rooms, companies, or meetings"
+                    placeholder="Filter by company, meeting title, room name, or code..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-neutral-900/90 border border-slate-200 dark:border-neutral-800/80 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] focus:bg-white transition font-medium"
+                    className="w-full bg-surface border border-line-strong rounded-md pl-9 pr-14 py-2 text-xs text-ink placeholder:text-ink-muted hover:border-ink-muted focus:border-ink dark:focus:border-launchpad-lime font-medium"
                   />
                   {searchQuery && (
                     <button
+                      type="button"
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-3 top-2 text-xs text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-ink-muted hover:text-ink px-1.5 py-0.5 rounded"
                     >
                       Clear
                     </button>
@@ -825,9 +874,10 @@ export default function App() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label="Filter by location"
                     value={selectedFloor}
                     onChange={(e) => setSelectedFloor(e.target.value)}
-                    className="bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] font-bold"
+                    className="bg-surface border border-line-strong rounded-md px-3 py-2 text-xs text-ink font-semibold hover:border-ink-muted cursor-pointer"
                   >
                     <option value="all">All Locations ({linkedRooms.length})</option>
                     {(() => {
@@ -843,9 +893,10 @@ export default function App() {
                   </select>
 
                   <select
+                    aria-label="Sort rooms"
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value)}
-                    className="bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-lime-500 dark:focus:border-[#d4eb52] font-bold"
+                    className="bg-surface border border-line-strong rounded-md px-3 py-2 text-xs text-ink font-semibold hover:border-ink-muted cursor-pointer"
                   >
                     <option value="default">Sort: Default</option>
                     <option value="urgency">Sort: Urgent First</option>
@@ -859,43 +910,39 @@ export default function App() {
               {viewMode === 'grid' && (
                 <div>
                   {filteredRooms.length === 0 ? (
-                    <div className="text-center py-16 bg-white dark:bg-neutral-950/40 border border-slate-200 dark:border-neutral-800 rounded-3xl shadow-sm">
-                      <div className="h-12 w-12 rounded-full bg-slate-100 dark:bg-neutral-900 flex items-center justify-center text-slate-500 mx-auto mb-3">
-                        <Search className="w-6 h-6" />
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">No Meeting Rooms Found</h3>
-                      <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
-                        Try adjusting your search criteria, clearing the location filter, or selecting &quot;Total Spaces&quot;.
+                    <div className="text-center py-14 px-6 bg-surface border border-line rounded-lg">
+                      <Search className="w-5 h-5 text-ink-muted mx-auto mb-2.5" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-ink">No matching meeting rooms</h2>
+                      <p className="text-xs text-ink-secondary mt-1 max-w-sm mx-auto">
+                        Adjust your search query, clear the location filter, or reset to All Spaces.
                       </p>
                       <button
+                        type="button"
                         onClick={() => {
                           setActiveFilter('all');
                           setSelectedFloor('all');
                           setSearchQuery('');
                         }}
-                        className="mt-4 px-4 py-2 rounded-xl bg-[#d4eb52] hover:bg-[#c5db40] text-slate-950 text-xs font-bold shadow-sm transition border border-[#b8ce35]"
+                        className="mt-4 px-3.5 py-2 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink text-xs font-bold border border-[#aebf22]"
                       >
-                        Clear All Filters
+                        Reset Filters
                       </button>
                     </div>
                   ) : (
-                    <div>
+                    <div className="space-y-6">
                       {(() => {
                         const LAYER_STYLES = {
                           'Launchpad Coworking (LP1)': {
-                            container: 'bg-[#EDEBC9] border-l-8 border-[#D8D48E] dark:bg-[#242318] dark:border-[#D8D48E]',
-                            header: 'text-[#3F4736] dark:text-[#F2EFC7]',
-                            count: 'text-[#3F4736] bg-white/60 dark:bg-white/10 dark:text-[#F2EFC7]'
+                            band: 'bg-[#f1efe0]/70 dark:bg-[#1a1a14] border-line border-t-[3px] border-t-[#c8be62]',
+                            swatch: 'bg-[#c8be62]',
                           },
                           'Launchpad Suite (LP3)': {
-                            container: 'bg-[#C5CFA3] border-l-8 border-[#A3B174] dark:bg-[#1C2319] dark:border-[#A3B174]',
-                            header: 'text-[#3F4736] dark:text-[#DCE6C1]',
-                            count: 'text-[#3F4736] bg-white/60 dark:bg-white/10 dark:text-[#DCE6C1]'
+                            band: 'bg-[#eaefe0]/70 dark:bg-[#171c15] border-line border-t-[3px] border-t-[#8a9e52]',
+                            swatch: 'bg-[#8a9e52]',
                           },
                           'LPOG (One Griffinstone)': {
-                            container: 'bg-[#9EA47E] border-l-8 border-[#7B8259] dark:bg-[#191E17] dark:border-[#7B8259]',
-                            header: 'text-[#2F3628] dark:text-[#CBD4BE]',
-                            count: 'text-[#2F3628] bg-white/75 dark:bg-white/10 dark:text-[#CBD4BE]'
+                            band: 'bg-[#e6e9df]/70 dark:bg-[#161915] border-line border-t-[3px] border-t-[#687350]',
+                            swatch: 'bg-[#687350]',
                           }
                         };
 
@@ -913,21 +960,24 @@ export default function App() {
                         return orderedKeys.map(floorName => {
                           const groupRooms = groupsMap.get(floorName) || [];
                           const layerStyle = LAYER_STYLES[floorName] || {
-                            container: 'bg-slate-100 border-l-8 border-slate-300 dark:bg-neutral-900/80 dark:border-neutral-700',
-                            header: 'text-slate-800 dark:text-white',
-                            count: 'text-slate-700 bg-white/70 dark:bg-neutral-800 dark:text-neutral-200'
+                            band: 'bg-elevated border-line border-t-[3px] border-t-line-strong',
+                            swatch: 'bg-ink-muted',
                           };
 
                           return (
                             <section
                               key={floorName}
-                              className={`rounded-2xl p-5 sm:p-6 mb-6 space-y-4 ${layerStyle.container}`}
+                              aria-label={floorName}
+                              className={`rounded-lg border p-4 sm:p-5 space-y-4 ${layerStyle.band}`}
                             >
-                              <div className="flex items-center justify-between gap-3">
-                                <h2 className={`text-sm font-extrabold uppercase tracking-wider ${layerStyle.header}`}>
-                                  {floorName}
-                                </h2>
-                                <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full ${layerStyle.count}`}>
+                              <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-line/80">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`h-2.5 w-2.5 rounded-sm shrink-0 ${layerStyle.swatch}`} aria-hidden="true" />
+                                  <h2 className="text-xs font-bold uppercase tracking-wider text-ink truncate">
+                                    {floorName}
+                                  </h2>
+                                </div>
+                                <span className="font-mono text-xs tabular-nums text-ink-secondary shrink-0">
                                   {groupRooms.length} {groupRooms.length === 1 ? 'room' : 'rooms'}
                                 </span>
                               </div>
@@ -1012,6 +1062,7 @@ export default function App() {
         isViewingToday={isViewingToday}
         selectedDateFormatted={selectedDateFormatted}
         onNotifyRoom={handleNotifyRoom}
+        onStartMeeting={handleStartMeeting}
         onOpenCalendarSettings={() => {
           setIsDetailsModalOpen(false);
           setIsCalendarSettingsOpen(true);
@@ -1039,24 +1090,24 @@ export default function App() {
       <Toast toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />
 
       {/* Admin Status Footer */}
-      <footer className="border-t border-slate-200 dark:border-neutral-900 bg-white/80 dark:bg-black/80 px-4 py-3 text-center text-xs text-slate-500 dark:text-neutral-400">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-line bg-surface px-4 lg:px-6 py-2.5 text-xs text-ink-muted">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#8fae12] dark:bg-emerald-500"></span>
-            <span className="font-semibold text-slate-700 dark:text-neutral-300">Launchpad Automatic Room Monitor</span>
-            <span>•</span>
+            <span className="h-2 w-2 rounded-full bg-launchpad-olive dark:bg-launchpad-lime" aria-hidden="true" />
+            <span className="font-semibold text-ink-secondary">Launchpad Room Monitor</span>
+            <span aria-hidden="true">·</span>
             <span>
               {isCalendarConnected
-                ? `Google Calendar Public URL Sync (${calendarConfig.autoSyncEnabled ? `Every ${calendarConfig.syncIntervalSeconds}s` : 'Manual'})`
-                : 'Link Google Calendar Public URLs in Settings'}
+                ? `Calendar Sync (${calendarConfig.autoSyncEnabled ? `Every ${calendarConfig.syncIntervalSeconds}s` : 'Manual'})`
+                : 'No calendar feeds linked'}
             </span>
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-neutral-400 font-medium">
-            <span>{linkedRoomsCount} Linked {linkedRoomsCount === 1 ? 'Room' : 'Rooms'}</span>
-            <span>•</span>
-            <span>{occupiedCount} {isViewingToday ? 'In Session' : 'Scheduled'}</span>
-            <span>•</span>
-            <span>{availableCount} {isViewingToday ? 'Available' : 'Unbooked'}</span>
+          <div className="flex items-center gap-3 font-mono tabular-nums text-xs text-ink-secondary">
+            <span>{linkedRoomsCount} linked</span>
+            <span className="text-line-strong" aria-hidden="true">/</span>
+            <span>{occupiedCount} {isViewingToday ? 'active' : 'scheduled'}</span>
+            <span className="text-line-strong" aria-hidden="true">/</span>
+            <span>{availableCount} {isViewingToday ? 'vacant' : 'free'}</span>
           </div>
         </div>
       </footer>
