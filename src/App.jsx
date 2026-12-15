@@ -9,6 +9,7 @@ import RightSidebar from './components/RightSidebar';
 import WarningBanner from './components/WarningBanner';
 import RoomCard from './components/RoomCard';
 import TimelineView from './components/TimelineView';
+import HistoryView from './components/HistoryView';
 import RoomDetailsModal from './components/RoomDetailsModal';
 import CalendarSettingsModal from './components/CalendarSettingsModal';
 import Toast from './components/Toast';
@@ -24,7 +25,9 @@ import {
   saveAppSettingsToDb,
   saveRoomCalendarSettingsToDb,
   fetchRoomHistoryFromDb,
-  recordCompletedRentalsToDb
+  recordCompletedRentalsToDb,
+  mapDbRoomToUi,
+  mapDbHistoryRowToUi
 } from './services/roomService';
 import { getRoomTimeDetails } from './utils/timeUtils';
 import {
@@ -44,7 +47,8 @@ import { soundAlerts } from './utils/sound';
 const PREFERRED_FLOOR_ORDER = [
   'Launchpad Coworking (LP1)',
   'Launchpad Suite (LP3)',
-  'LPOG (One Griffinstone)'
+  'LPOG (One Griffinstone)',
+  'Team Launchpad'
 ];
 
 const ROOM_CODE_ORDER = [
@@ -60,15 +64,15 @@ const ROOM_CODE_ORDER = [
 
 function formatSupabaseUser(user) {
   if (!user) return null;
-  const email = user.email || '';
-  const displayName = user.user_metadata?.full_name || user.user_metadata?.name || email.split('@')[0] || 'Staff';
-  const role = user.user_metadata?.role || 'Staff';
+  const email = (user.email || '').toLowerCase();
+  const isStaff = email === 'staffmonitoring@launchpadcoworkingph.com' || user.user_metadata?.role === 'Staff';
+  const label = isStaff ? 'Staff' : 'Admin';
   return {
     id: user.id,
-    email,
-    name: displayName,
-    role,
-    avatar: displayName.charAt(0).toUpperCase()
+    email: user.email || '',
+    name: label,
+    role: label,
+    avatar: label.charAt(0).toUpperCase()
   };
 }
 
@@ -165,7 +169,28 @@ export default function App() {
     roomWarningStates.current.set(room.id, 'done');
   }, []);
 
-  // Listen to Supabase Auth session
+  const hydratedUserIdRef = useRef(null);
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  const setStableCurrentUser = useCallback((rawUser) => {
+    setCurrentUser(prev => {
+      const next = formatSupabaseUser(rawUser);
+      if (!prev && !next) return null;
+      if (
+        prev &&
+        next &&
+        prev.id === next.id &&
+        prev.email === next.email &&
+        prev.name === next.name &&
+        prev.role === next.role
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  // Listen to Supabase Auth session without re-triggering reloads on tab focus / token refresh
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       setIsAuthLoading(false);
@@ -173,22 +198,32 @@ export default function App() {
     }
 
     supabase.auth.getSession().then(({ data }) => {
-      setCurrentUser(formatSupabaseUser(data?.session?.user));
+      setStableCurrentUser(data?.session?.user);
       setIsAuthLoading(false);
     });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-      setCurrentUser(formatSupabaseUser(session?.user));
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        hydratedUserIdRef.current = null;
+        setIsHydrated(false);
+        setCurrentUser(null);
+        return;
+      }
+      if (event === 'TOKEN_REFRESHED') {
+        // Keep existing user identity stable when returning from Alt-Tab or switching browser tabs
+        return;
+      }
+      setStableCurrentUser(session?.user);
     });
 
     return () => {
       subscription?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [setStableCurrentUser]);
 
   const handleLogin = (supabaseUser) => {
     const formatted = formatSupabaseUser(supabaseUser);
-    setCurrentUser(formatted);
+    setStableCurrentUser(supabaseUser);
     soundAlerts.playSuccess();
     addToast('Access Granted', `Welcome back, ${formatted.name}!`, 'success');
   };
@@ -197,6 +232,8 @@ export default function App() {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    hydratedUserIdRef.current = null;
+    setIsHydrated(false);
     setCurrentUser(null);
     setRooms([]);
     addToast('Logged Out', 'You have been safely signed out of the monitor portal.', 'info');
@@ -213,7 +250,7 @@ export default function App() {
   // Google Calendar integration state (stored in Supabase `app_settings` & `rooms`)
   const [calendarConfig, setCalendarConfig] = useState({
     autoSyncEnabled: true,
-    syncIntervalSeconds: 60
+    syncIntervalSeconds: 15
   });
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
@@ -223,13 +260,180 @@ export default function App() {
   const [rooms, setRooms] = useState([]);
   const [roomCalendarConfigs, setRoomCalendarConfigs] = useState({});
 
+  // Live refs so background real-time polling never hits stale closures or restarts unnecessarily
+  const roomsRef = useRef(rooms);
+  roomsRef.current = rooms;
+  const roomCalendarConfigsRef = useRef(roomCalendarConfigs);
+  roomCalendarConfigsRef.current = roomCalendarConfigs;
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+  const isSyncInFlightRef = useRef(false);
+
   // Track past warning states and already-persisted rental history IDs
   const roomWarningStates = useRef(new Map());
   const recordedHistoryIdsRef = useRef(new Set());
 
-  // Load rooms, settings & rental history from Supabase once authenticated
+  const currentUserId = currentUser?.id || null;
+  const isAdmin = currentUser?.role === 'Admin';
+
+  // Sync all linked rooms independently using each room's own calendar credentials
+  const syncAllRoomsWithGoogleCalendar = useCallback(async (
+    roomsOverride = null,
+    dateOverride = null,
+    showToast = false,
+    serverConfigsOverride = null
+  ) => {
+    if (isSyncInFlightRef.current && !showToast && !roomsOverride && !dateOverride) {
+      return;
+    }
+
+    const targetRooms = roomsOverride || roomsRef.current;
+    const targetDate = dateOverride || selectedDateRef.current;
+    const viewingToday = targetDate === toLocalDateString(new Date());
+
+    if (!targetRooms || targetRooms.length === 0) {
+      return;
+    }
+
+    isSyncInFlightRef.current = true;
+    if (showToast) {
+      setIsSyncing(true);
+    }
+
+    try {
+      let latestServerConfigs = serverConfigsOverride || roomCalendarConfigsRef.current;
+      if (!serverConfigsOverride) {
+        try {
+          const serverData = await fetchAllRoomCalendarConfigs();
+          latestServerConfigs = serverData.rooms || {};
+          setRoomCalendarConfigs(prev => {
+            if (JSON.stringify(prev) === JSON.stringify(latestServerConfigs)) return prev;
+            return latestServerConfigs;
+          });
+        } catch (_) {
+          // Fallback to in-memory configs if server endpoint is momentarily unavailable
+        }
+      }
+
+      const hasAnyConfigured = targetRooms.some((r) => Boolean(latestServerConfigs[r.id]?.hasSecretIcsUrl));
+
+      if (!hasAnyConfigured) {
+        if (showToast) {
+          if (isAdmin) {
+            setIsCalendarSettingsOpen(true);
+            addToast('No Calendars Configured', 'Configure at least one room’s Secret iCal URL in Calendar Settings.', 'info');
+          } else {
+            addToast('No Calendars Configured', 'Ask an Admin to link room calendar feeds.', 'info');
+          }
+        }
+        return;
+      }
+
+      const statusUpdates = {};
+      const resultsByRoomId = new Map();
+      const failedRoomIds = new Set();
+
+      await Promise.all(
+        targetRooms.map(async (room) => {
+          const roomCfg = latestServerConfigs[room.id] || {};
+          const isRoomSyncEnabled = roomCfg.syncEnabled !== undefined
+            ? Boolean(roomCfg.syncEnabled)
+            : (room.calendarSyncEnabled !== false);
+
+          if (!isRoomSyncEnabled) {
+            statusUpdates[room.id] = { state: 'disabled', error: 'Synchronization disabled for this room' };
+            return;
+          }
+
+          const hasServerSecret = Boolean(roomCfg.hasSecretIcsUrl);
+
+          if (!hasServerSecret) {
+            statusUpdates[room.id] = { state: 'unlinked', error: 'No Secret iCal URL configured' };
+            return;
+          }
+
+          try {
+            const events = await fetchRoomCalendarEvents({
+              roomId: room.id,
+              targetDate,
+              roomCode: room.code,
+              roomName: room.name,
+              hasServerSecret
+            });
+            resultsByRoomId.set(room.id, events);
+            statusUpdates[room.id] = { state: 'synced', count: events.length };
+          } catch (err) {
+            failedRoomIds.add(room.id);
+            statusUpdates[room.id] = { state: 'error', error: err.message || 'Failed to sync' };
+          }
+        })
+      );
+
+      // Ignore stale response if user switched to another date while request was in flight
+      if (targetDate !== selectedDateRef.current) {
+        return;
+      }
+
+      const now = new Date();
+      setRooms(prevRooms =>
+        mirrorLp3ParentChildHistory(
+          prevRooms.map(room => {
+            if (failedRoomIds.has(room.id) && !dateOverride) {
+              // Keep existing events during silent background poll if a transient network error occurred
+              return syncRoomStateWithTime(room, now, viewingToday);
+            }
+            if (!resultsByRoomId.has(room.id)) {
+              return syncRoomStateWithTime(
+                { ...room, calendarEvents: [], currentBooking: null, upcomingBookings: [] },
+                now,
+                viewingToday
+              );
+            }
+            const events = resultsByRoomId.get(room.id);
+            return syncRoomStateWithTime(
+              {
+                ...room,
+                calendarEvents: events,
+                currentBooking: null,
+                upcomingBookings: events
+              },
+              now,
+              viewingToday
+            );
+          })
+        )
+      );
+
+      setRoomSyncStatuses(statusUpdates);
+      setLastSyncTime(new Date().toISOString());
+
+      if (showToast) {
+        const syncedCount = Object.values(statusUpdates).filter(s => s.state === 'synced').length;
+        const errorCount = Object.values(statusUpdates).filter(s => s.state === 'error').length;
+        if (errorCount === 0) {
+          soundAlerts.playSuccess();
+          addToast('Google Calendar Synced', `Fetched schedules for ${syncedCount} linked room(s) on ${targetDate}.`, 'success');
+        } else {
+          const firstErr = Object.values(statusUpdates).find(s => s.state === 'error')?.error;
+          addToast(
+            'Calendar Sync Error',
+            `${syncedCount} synced, ${errorCount} failed${firstErr ? `: ${firstErr}` : '. Check Calendar URLs.'}`,
+            'warning'
+          );
+        }
+      }
+    } finally {
+      isSyncInFlightRef.current = false;
+      if (showToast) {
+        setIsSyncing(false);
+      }
+    }
+  }, [addToast]);
+
+  // Load rooms, settings & rental history from Supabase once per authenticated user session
   useEffect(() => {
-    if (!currentUser || !isSupabaseConfigured) return;
+    if (!currentUserId || !isSupabaseConfigured) return;
+    if (hydratedUserIdRef.current === currentUserId) return;
 
     let cancelled = false;
     setIsDbLoading(true);
@@ -242,14 +446,21 @@ export default function App() {
     ])
       .then(([dbRooms, dbSettings, dbHistory, serverConfigs]) => {
         if (cancelled) return;
+        hydratedUserIdRef.current = currentUserId;
         const hydrated = dbRooms.map(room => {
           const hist = dbHistory[room.id] || [];
           hist.forEach(h => recordedHistoryIdsRef.current.add(h.id));
           return { ...room, sessionHistory: hist };
         });
-        setRooms(mirrorLp3ParentChildHistory(hydrated));
+        const mirroredRooms = mirrorLp3ParentChildHistory(hydrated);
+        const initialServerConfigs = serverConfigs.rooms || {};
+        roomsRef.current = mirroredRooms;
+        roomCalendarConfigsRef.current = initialServerConfigs;
+        setRooms(mirroredRooms);
         setCalendarConfig(dbSettings);
-        setRoomCalendarConfigs(serverConfigs.rooms || {});
+        setRoomCalendarConfigs(initialServerConfigs);
+        setIsHydrated(true);
+        syncAllRoomsWithGoogleCalendar(mirroredRooms, selectedDateRef.current, false, initialServerConfigs);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -262,7 +473,100 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser, addToast]);
+  }, [currentUserId, addToast, syncAllRoomsWithGoogleCalendar]);
+
+  // Real-time Supabase subscriptions (`rooms`, `app_settings`, `room_history`) for instant in-place updates
+  useEffect(() => {
+    if (!currentUserId || !isSupabaseConfigured || !supabase) return;
+
+    const channel = supabase
+      .channel('launchpad-room-monitor-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'rooms' },
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const mapped = mapDbRoomToUi(payload.new);
+            setRooms(prev => {
+              if (prev.some(r => r.id === mapped.id)) return prev;
+              return mirrorLp3ParentChildHistory([...prev, mapped]);
+            });
+            fetchAllRoomCalendarConfigs()
+              .then(data => {
+                if (data?.rooms) setRoomCalendarConfigs(data.rooms);
+              })
+              .catch(() => {});
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            const mapped = mapDbRoomToUi(payload.new);
+            setRooms(prev =>
+              mirrorLp3ParentChildHistory(
+                prev.map(r =>
+                  r.id === mapped.id
+                    ? {
+                        ...r,
+                        name: mapped.name,
+                        shortName: mapped.shortName,
+                        code: mapped.code,
+                        floor: mapped.floor,
+                        zone: mapped.zone,
+                        capacity: mapped.capacity,
+                        type: mapped.type,
+                        color: mapped.color,
+                        googleCalendarUrl: mapped.googleCalendarUrl,
+                        calendarSyncEnabled: mapped.calendarSyncEnabled,
+                        amenities: mapped.amenities,
+                        sortOrder: mapped.sortOrder
+                      }
+                    : r
+                )
+              )
+            );
+          } else if (payload.eventType === 'DELETE' && payload.old?.id) {
+            const deletedId = payload.old.id;
+            setRooms(prev => prev.filter(r => r.id !== deletedId));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_settings' },
+        (payload) => {
+          if ((payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') && payload.new) {
+            setCalendarConfig({
+              autoSyncEnabled: Boolean(payload.new.auto_sync_enabled),
+              syncIntervalSeconds: Number(payload.new.sync_interval_seconds) || 15
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'room_history' },
+        (payload) => {
+          if ((payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') && payload.new) {
+            const entry = mapDbHistoryRowToUi(payload.new);
+            recordedHistoryIdsRef.current.add(entry.id);
+            setRooms(prev =>
+              mirrorLp3ParentChildHistory(
+                prev.map(r => {
+                  if (r.id !== entry.roomId) return r;
+                  const existing = (r.sessionHistory || []).filter(h => h.id !== entry.id);
+                  const merged = [entry, ...existing].sort(
+                    (a, b) => new Date(b.actualEnd).getTime() - new Date(a.actualEnd).getTime()
+                  );
+                  return { ...r, sessionHistory: merged };
+                })
+              )
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [currentUserId]);
 
   // Active filters and views
   const [activeFilter, setActiveFilter] = useState('all'); // 'all', 'occupied', 'available', 'warning30', 'critical10'
@@ -301,7 +605,7 @@ export default function App() {
 
   // Automatically persist newly completed rentals to Supabase `room_history`
   useEffect(() => {
-    if (!currentUser || !isSupabaseConfigured) return;
+    if (!currentUserId || !isSupabaseConfigured) return;
     const newEntries = [];
 
     rooms.forEach(room => {
@@ -319,7 +623,7 @@ export default function App() {
         newEntries.forEach(e => recordedHistoryIdsRef.current.delete(e.id));
       });
     }
-  }, [rooms, currentUser]);
+  }, [rooms, currentUserId]);
 
   // Monitor rooms for warning state transitions (30m warning and 10m critical alert) when viewing Today
   useEffect(() => {
@@ -373,148 +677,39 @@ export default function App() {
     soundAlerts.enabled = soundEnabled;
   }, [soundEnabled]);
 
-  // Sync all linked rooms independently using each room's own calendar credentials
-  const syncAllRoomsWithGoogleCalendar = useCallback(async (
-    roomsOverride = null,
-    dateOverride = null,
-    showToast = false
-  ) => {
-    const targetRooms = roomsOverride || rooms;
-    const targetDate = dateOverride || selectedDate;
-    const viewingToday = targetDate === toLocalDateString(new Date());
-
-    let latestServerConfigs = roomCalendarConfigs;
-    try {
-      const serverData = await fetchAllRoomCalendarConfigs();
-      latestServerConfigs = serverData.rooms || {};
-      setRoomCalendarConfigs(latestServerConfigs);
-    } catch (_) {
-      // Fallback to in-memory configs if server endpoint is unavailable
-    }
-
-    const hasAnyConfigured = targetRooms.some((r) => {
-      const cfg = latestServerConfigs[r.id];
-      return Boolean(cfg?.hasSecretIcsUrl || cfg?.publicCalendarId || r.googleCalendarUrl?.trim());
-    });
-
-    if (!hasAnyConfigured) {
-      if (showToast) {
-        setIsCalendarSettingsOpen(true);
-        addToast('No Calendars Configured', 'Configure at least one room’s Secret iCal URL or Public Calendar ID in Calendar Settings.', 'info');
-      }
-      return;
-    }
-
-    setIsSyncing(true);
-    const statusUpdates = {};
-    const resultsByRoomId = new Map();
-
-    await Promise.all(
-      targetRooms.map(async (room) => {
-        const roomCfg = latestServerConfigs[room.id] || {};
-        const isRoomSyncEnabled = roomCfg.syncEnabled !== undefined
-          ? Boolean(roomCfg.syncEnabled)
-          : (room.calendarSyncEnabled !== false);
-
-        if (!isRoomSyncEnabled) {
-          statusUpdates[room.id] = { state: 'disabled', error: 'Synchronization disabled for this room' };
-          return;
-        }
-
-        const effectivePublicId = (roomCfg.publicCalendarId || room.googleCalendarUrl || '').trim();
-        const hasServerSecret = Boolean(roomCfg.hasSecretIcsUrl);
-
-        if (!hasServerSecret && !effectivePublicId) {
-          statusUpdates[room.id] = { state: 'unlinked', error: 'No Calendar ID or Secret iCal URL assigned' };
-          return;
-        }
-
-        try {
-          const events = await fetchRoomCalendarEvents({
-            roomId: room.id,
-            calendarUrl: effectivePublicId,
-            targetDate,
-            roomCode: room.code,
-            roomName: room.name,
-            hasServerSecret
-          });
-          resultsByRoomId.set(room.id, events);
-          statusUpdates[room.id] = { state: 'synced', count: events.length };
-        } catch (err) {
-          statusUpdates[room.id] = { state: 'error', error: err.message || 'Failed to sync' };
-        }
-      })
-    );
-
-    const now = new Date();
-    setRooms(prevRooms =>
-      mirrorLp3ParentChildHistory(
-        prevRooms.map(room => {
-          if (!resultsByRoomId.has(room.id)) {
-            return syncRoomStateWithTime(
-              { ...room, calendarEvents: [], currentBooking: null, upcomingBookings: [] },
-              now,
-              viewingToday
-            );
-          }
-          const events = resultsByRoomId.get(room.id);
-          return syncRoomStateWithTime(
-            {
-              ...room,
-              calendarEvents: events,
-              currentBooking: null,
-              upcomingBookings: events
-            },
-            now,
-            viewingToday
-          );
-        })
-      )
-    );
-
-    setRoomSyncStatuses(statusUpdates);
-    setLastSyncTime(new Date().toISOString());
-    setIsSyncing(false);
-
-    if (showToast) {
-      const syncedCount = Object.values(statusUpdates).filter(s => s.state === 'synced').length;
-      const errorCount = Object.values(statusUpdates).filter(s => s.state === 'error').length;
-      if (errorCount === 0) {
-        soundAlerts.playSuccess();
-        addToast('Google Calendar Synced', `Fetched schedules for ${syncedCount} linked room(s) on ${targetDate}.`, 'success');
-      } else {
-        const firstErr = Object.values(statusUpdates).find(s => s.state === 'error')?.error;
-        addToast(
-          'Calendar Sync Error',
-          `${syncedCount} synced, ${errorCount} failed${firstErr ? `: ${firstErr}` : '. Check Calendar URLs.'}`,
-          'warning'
-        );
-      }
-    }
-  }, [rooms, selectedDate, addToast]);
-
-  // Fetch when selectedDate changes or on automatic background polling
+  // Fetch immediately when selectedDate changes
+  const prevSelectedDateRef = useRef(selectedDate);
   useEffect(() => {
-    const hasAnyUrl = rooms.some(r => Boolean(r.googleCalendarUrl?.trim()));
-    if (!currentUser || !hasAnyUrl) return;
-
-    syncAllRoomsWithGoogleCalendar(null, selectedDate, false);
-
-    if (!calendarConfig.autoSyncEnabled) return;
-    const intervalMs = Math.max(15, Number(calendarConfig.syncIntervalSeconds) || 60) * 1000;
-    const timer = setInterval(() => {
+    if (!isHydrated || !currentUserId) return;
+    if (prevSelectedDateRef.current !== selectedDate) {
+      prevSelectedDateRef.current = selectedDate;
       syncAllRoomsWithGoogleCalendar(null, selectedDate, false);
+    }
+  }, [isHydrated, currentUserId, selectedDate, syncAllRoomsWithGoogleCalendar]);
+
+  // Continuous silent background calendar polling for real-time schedule updates (no reload on tab switch)
+  useEffect(() => {
+    if (!isHydrated || !currentUserId || !calendarConfig.autoSyncEnabled) return;
+
+    const configuredSec = Number(calendarConfig.syncIntervalSeconds) || 15;
+    const effectiveSec = configuredSec === 60 ? 15 : Math.max(10, configuredSec);
+    const intervalMs = effectiveSec * 1000;
+
+    const timer = setInterval(() => {
+      syncAllRoomsWithGoogleCalendar(null, null, false);
     }, intervalMs);
 
     return () => clearInterval(timer);
   }, [
-    currentUser,
-    selectedDate,
+    isHydrated,
+    currentUserId,
     calendarConfig.autoSyncEnabled,
-    calendarConfig.syncIntervalSeconds
+    calendarConfig.syncIntervalSeconds,
+    syncAllRoomsWithGoogleCalendar
   ]);
 
   const handleAddRoom = async (roomInput) => {
+    if (!isAdmin) return;
     try {
       const created = await createRoomInDb(roomInput);
       const nextRooms = [...rooms, created];
@@ -531,6 +726,7 @@ export default function App() {
   };
 
   const handleUpdateRoom = async (roomId, updates) => {
+    if (!isAdmin) return;
     try {
       const updated = await updateRoomInDb(roomId, updates);
       const nextRooms = rooms.map(r => (r.id === roomId ? { ...r, ...updated } : r));
@@ -547,6 +743,7 @@ export default function App() {
   };
 
   const handleDeleteRoom = async (roomId) => {
+    if (!isAdmin) return;
     try {
       await deleteRoomFromDb(roomId);
       await deleteRoomCalendarConfig(roomId);
@@ -562,11 +759,11 @@ export default function App() {
     }
   };
 
-  // Save per-room Google Calendar settings (Secret iCal URL on backend, Public Calendar ID & syncEnabled in DB + backend)
+  // Save per-room Google Calendar settings (Secret iCal URL on backend, syncEnabled in DB + backend)
   const handleSaveRoomCalendarSettings = async (roomId, payload) => {
+    if (!isAdmin) return;
     const savedServerRoom = await saveRoomCalendarConfig(roomId, payload);
     await saveRoomCalendarSettingsToDb(roomId, {
-      publicCalendarId: savedServerRoom.publicCalendarId,
       syncEnabled: savedServerRoom.syncEnabled
     });
 
@@ -579,7 +776,6 @@ export default function App() {
       r.id === roomId
         ? {
             ...r,
-            googleCalendarUrl: savedServerRoom.publicCalendarId,
             calendarSyncEnabled: savedServerRoom.syncEnabled
           }
         : r
@@ -593,6 +789,7 @@ export default function App() {
 
   // Save Google Calendar sync interval to Supabase + server
   const handleSaveCalendarConfig = async (nextConfig, triggerSync) => {
+    if (!isAdmin) return;
     try {
       await saveAppSettingsToDb(nextConfig);
       await saveServerSyncInterval(nextConfig.syncIntervalSeconds).catch(() => {});
@@ -656,14 +853,16 @@ export default function App() {
     );
   };
 
-  // Rooms with a configured Public Calendar ID or server-side Secret iCal URL
+  // Rooms with a configured server-side Secret iCal URL
   const linkedRooms = useMemo(
-    () =>
-      rooms.filter((r) => {
-        const cfg = roomCalendarConfigs[r.id];
-        return Boolean(r.googleCalendarUrl?.trim() || cfg?.hasSecretIcsUrl || cfg?.publicCalendarId);
-      }),
+    () => rooms.filter((r) => Boolean(roomCalendarConfigs[r.id]?.hasSecretIcsUrl)),
     [rooms, roomCalendarConfigs]
+  );
+
+  // Number of rooms that have recorded booking history (for LeftSidebar badge)
+  const historyRoomsCount = useMemo(
+    () => rooms.filter((r) => Array.isArray(r.sessionHistory) && r.sessionHistory.length > 0).length,
+    [rooms]
   );
 
   // Metric counts (based strictly on linked rooms)
@@ -794,10 +993,12 @@ export default function App() {
           setSoundEnabled={setSoundEnabled}
           theme={theme}
           setTheme={setTheme}
-          onOpenCalendarSettings={() => setIsCalendarSettingsOpen(true)}
+          onOpenCalendarSettings={() => { if (isAdmin) setIsCalendarSettingsOpen(true); }}
           currentUser={currentUser}
+          isAdmin={isAdmin}
           onLogout={handleLogout}
           linkedRoomsCount={linkedRoomsCount}
+          historyRoomsCount={historyRoomsCount}
           isMobileOpen={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
@@ -822,16 +1023,22 @@ export default function App() {
                 No Linked Meeting Rooms Yet
               </h1>
               <p className="text-sm text-ink-secondary mt-2 leading-relaxed max-w-md">
-                Only rooms configured with a Secret iCal URL or Public Calendar ID appear on the monitoring dashboard. Configure at least one room feed to begin live monitoring.
+                Only rooms configured with a Secret iCal URL appear on the monitoring dashboard. Configure at least one room feed to begin live monitoring.
               </p>
-              <button
-                type="button"
-                onClick={() => setIsCalendarSettingsOpen(true)}
-                className="mt-6 px-4 py-2.5 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] inline-flex items-center gap-2"
-              >
-                <Settings2 className="w-4 h-4" aria-hidden="true" />
-                <span>Configure Room Calendar Feeds</span>
-              </button>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() => setIsCalendarSettingsOpen(true)}
+                  className="mt-6 px-4 py-2.5 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] inline-flex items-center gap-2"
+                >
+                  <Settings2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Configure Room Calendar Feeds</span>
+                </button>
+              ) : (
+                <p className="mt-4 text-xs font-mono text-ink-muted">
+                  View-only access — ask an Admin to link room calendar feeds.
+                </p>
+              )}
             </div>
           ) : (
             <>
@@ -848,7 +1055,8 @@ export default function App() {
                 />
               )}
 
-              {/* Search & Filter Toolbar */}
+              {/* Search & Filter Toolbar (Rooms Grid & Timeline views) */}
+              {viewMode !== 'history' && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-4 border-b border-line">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
@@ -881,7 +1089,7 @@ export default function App() {
                   >
                     <option value="all">All Locations ({linkedRooms.length})</option>
                     {(() => {
-                      const uniqueFloors = Array.from(new Set(linkedRooms.map(r => r.floor)));
+                      const uniqueFloors = Array.from(new Set([...PREFERRED_FLOOR_ORDER, ...linkedRooms.map(r => r.floor)]));
                       const orderedFloors = [
                         ...PREFERRED_FLOOR_ORDER.filter(f => uniqueFloors.includes(f)),
                         ...uniqueFloors.filter(f => !PREFERRED_FLOOR_ORDER.includes(f))
@@ -905,6 +1113,7 @@ export default function App() {
                   </select>
                 </div>
               </div>
+              )}
 
               {/* Rooms View Content */}
               {viewMode === 'grid' && (
@@ -933,16 +1142,20 @@ export default function App() {
                       {(() => {
                         const LAYER_STYLES = {
                           'Launchpad Coworking (LP1)': {
-                            band: 'bg-[#f1efe0]/70 dark:bg-[#1a1a14] border-line border-t-[3px] border-t-[#c8be62]',
-                            swatch: 'bg-[#c8be62]',
+                            band: 'bg-[#dedbc5] dark:bg-[#13130f]',
+                            swatch: 'bg-[#b8ad4e]',
                           },
                           'Launchpad Suite (LP3)': {
-                            band: 'bg-[#eaefe0]/70 dark:bg-[#171c15] border-line border-t-[3px] border-t-[#8a9e52]',
-                            swatch: 'bg-[#8a9e52]',
+                            band: 'bg-[#d6dec9] dark:bg-[#111510]',
+                            swatch: 'bg-[#7b9042]',
                           },
                           'LPOG (One Griffinstone)': {
-                            band: 'bg-[#e6e9df]/70 dark:bg-[#161915] border-line border-t-[3px] border-t-[#687350]',
-                            swatch: 'bg-[#687350]',
+                            band: 'bg-[#d3d9cc] dark:bg-[#101310]',
+                            swatch: 'bg-[#5c6745]',
+                          },
+                          'Team Launchpad': {
+                            band: 'bg-[#d5dfd0] dark:bg-[#101511]',
+                            swatch: 'bg-[#6d8549]',
                           }
                         };
 
@@ -952,6 +1165,14 @@ export default function App() {
                           if (!groupsMap.has(key)) groupsMap.set(key, []);
                           groupsMap.get(key).push(room);
                         });
+                        if (
+                          !groupsMap.has('Team Launchpad') &&
+                          activeFilter === 'all' &&
+                          !searchQuery.trim() &&
+                          (selectedFloor === 'all' || selectedFloor === 'Team Launchpad')
+                        ) {
+                          groupsMap.set('Team Launchpad', []);
+                        }
                         const orderedKeys = [
                           ...PREFERRED_FLOOR_ORDER.filter(k => groupsMap.has(k)),
                           ...Array.from(groupsMap.keys()).filter(k => !PREFERRED_FLOOR_ORDER.includes(k))
@@ -960,7 +1181,7 @@ export default function App() {
                         return orderedKeys.map(floorName => {
                           const groupRooms = groupsMap.get(floorName) || [];
                           const layerStyle = LAYER_STYLES[floorName] || {
-                            band: 'bg-elevated border-line border-t-[3px] border-t-line-strong',
+                            band: 'bg-[#dcdad0] dark:bg-[#131412]',
                             swatch: 'bg-ink-muted',
                           };
 
@@ -968,9 +1189,9 @@ export default function App() {
                             <section
                               key={floorName}
                               aria-label={floorName}
-                              className={`rounded-lg border p-4 sm:p-5 space-y-4 ${layerStyle.band}`}
+                              className={`rounded-lg p-4 sm:p-5 space-y-4 ${layerStyle.band}`}
                             >
-                              <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-line/80">
+                              <div className="flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <span className={`h-2.5 w-2.5 rounded-sm shrink-0 ${layerStyle.swatch}`} aria-hidden="true" />
                                   <h2 className="text-xs font-bold uppercase tracking-wider text-ink truncate">
@@ -981,24 +1202,39 @@ export default function App() {
                                   {groupRooms.length} {groupRooms.length === 1 ? 'room' : 'rooms'}
                                 </span>
                               </div>
-                              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
-                                {groupRooms.map(room => (
-                                  <RoomCard
-                                    key={room.id}
-                                    room={room}
-                                    currentTime={currentTime}
-                                    isViewingToday={isViewingToday}
-                                    selectedDateFormatted={selectedDateFormatted}
-                                    syncStatus={roomSyncStatuses[room.id]}
-                                    onNotifyRoom={handleNotifyRoom}
-                                    onStartMeeting={handleStartMeeting}
-                                    onOpenDetailsModal={(r) => {
-                                      setSelectedDetailsRoomId(r.id);
-                                      setIsDetailsModalOpen(true);
-                                    }}
-                                  />
-                                ))}
-                              </div>
+                              {groupRooms.length === 0 ? (
+                                <div className="rounded-md border border-dashed border-line-strong bg-surface/70 px-4 py-6 text-center text-xs text-ink-secondary">
+                                  No linked rooms in <strong>{floorName}</strong> yet.{' '}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsCalendarSettingsOpen(true)}
+                                      className="font-semibold text-launchpad-olive dark:text-launchpad-lime underline underline-offset-2 hover:opacity-80"
+                                    >
+                                      Add or link a room via Secret iCal
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+                                  {groupRooms.map(room => (
+                                    <RoomCard
+                                      key={room.id}
+                                      room={room}
+                                      currentTime={currentTime}
+                                      isViewingToday={isViewingToday}
+                                      selectedDateFormatted={selectedDateFormatted}
+                                      syncStatus={roomSyncStatuses[room.id]}
+                                      onNotifyRoom={handleNotifyRoom}
+                                      onStartMeeting={handleStartMeeting}
+                                      onOpenDetailsModal={(r) => {
+                                        setSelectedDetailsRoomId(r.id);
+                                        setIsDetailsModalOpen(true);
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                              )}
                             </section>
                           );
                         });
@@ -1014,6 +1250,16 @@ export default function App() {
                   currentTime={currentTime}
                   isViewingToday={isViewingToday}
                   selectedDateFormatted={selectedDateFormatted}
+                  onSelectRoom={(r) => {
+                    setSelectedDetailsRoomId(r.id);
+                    setIsDetailsModalOpen(true);
+                  }}
+                />
+              )}
+
+              {viewMode === 'history' && (
+                <HistoryView
+                  rooms={rooms}
                   onSelectRoom={(r) => {
                     setSelectedDetailsRoomId(r.id);
                     setIsDetailsModalOpen(true);
@@ -1038,7 +1284,8 @@ export default function App() {
           todayDateStr={todayDateStr}
           onSyncNow={() => syncAllRoomsWithGoogleCalendar(null, selectedDate, true)}
           isSyncing={isSyncing}
-          onOpenCalendarSettings={() => setIsCalendarSettingsOpen(true)}
+          isAdmin={isAdmin}
+          onOpenCalendarSettings={() => { if (isAdmin) setIsCalendarSettingsOpen(true); }}
           totalRooms={totalRooms}
           occupiedCount={occupiedCount}
           availableCount={availableCount}
@@ -1063,28 +1310,34 @@ export default function App() {
         selectedDateFormatted={selectedDateFormatted}
         onNotifyRoom={handleNotifyRoom}
         onStartMeeting={handleStartMeeting}
-        onOpenCalendarSettings={() => {
-          setIsDetailsModalOpen(false);
-          setIsCalendarSettingsOpen(true);
-        }}
+        onOpenCalendarSettings={
+          isAdmin
+            ? () => {
+                setIsDetailsModalOpen(false);
+                setIsCalendarSettingsOpen(true);
+              }
+            : undefined
+        }
       />
 
-      {/* Room-Specific Google Calendar Settings Modal */}
-      <CalendarSettingsModal
-        isOpen={isCalendarSettingsOpen}
-        onClose={() => setIsCalendarSettingsOpen(false)}
-        rooms={rooms}
-        calendarConfig={calendarConfig}
-        roomCalendarConfigs={roomCalendarConfigs}
-        onSaveRoomCalendarSettings={handleSaveRoomCalendarSettings}
-        onSaveConfig={handleSaveCalendarConfig}
-        onAddRoom={handleAddRoom}
-        onUpdateRoom={handleUpdateRoom}
-        onDeleteRoom={handleDeleteRoom}
-        isSyncing={isSyncing}
-        lastSyncTime={lastSyncTime}
-        roomSyncStatuses={roomSyncStatuses}
-      />
+      {/* Room-Specific Google Calendar Settings Modal (Admin Only) */}
+      {isAdmin && (
+        <CalendarSettingsModal
+          isOpen={isCalendarSettingsOpen}
+          onClose={() => setIsCalendarSettingsOpen(false)}
+          rooms={rooms}
+          calendarConfig={calendarConfig}
+          roomCalendarConfigs={roomCalendarConfigs}
+          onSaveRoomCalendarSettings={handleSaveRoomCalendarSettings}
+          onSaveConfig={handleSaveCalendarConfig}
+          onAddRoom={handleAddRoom}
+          onUpdateRoom={handleUpdateRoom}
+          onDeleteRoom={handleDeleteRoom}
+          isSyncing={isSyncing}
+          lastSyncTime={lastSyncTime}
+          roomSyncStatuses={roomSyncStatuses}
+        />
+      )}
 
       {/* Alert Toasts */}
       <Toast toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(t => t.id !== id))} />

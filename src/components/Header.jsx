@@ -57,7 +57,7 @@ export default function Header({
 
             <div className="hidden sm:flex items-center gap-2.5 pl-3 border-l border-line">
               <span className="text-xs font-semibold text-ink-secondary">
-                Room Monitor
+                Room Monitoring
               </span>
             </div>
           </div>

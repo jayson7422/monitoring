@@ -51,7 +51,7 @@ function formatRoomDisplayTitle(codeKey, rawTitle) {
 /**
  * Maps a Supabase `rooms` row into the UI room object
  */
-function mapDbRoomToUi(row) {
+export function mapDbRoomToUi(row) {
   const codeKey = (row.code || '').trim().toUpperCase();
 
   return {
@@ -176,33 +176,23 @@ export async function deleteRoomFromDb(roomId) {
 }
 
 /**
- * Updates google_calendar_url and calendar_sync_enabled for a specific room by roomId in Supabase
+ * Updates calendar_sync_enabled for a specific room by roomId in Supabase
+ * (Secret iCal URLs are stored exclusively on the backend server)
  */
-export async function saveRoomCalendarSettingsToDb(roomId, { publicCalendarId = '', syncEnabled = true }) {
+export async function saveRoomCalendarSettingsToDb(roomId, { syncEnabled = true }) {
   if (!supabase) return;
   if (!roomId) throw new Error('Room ID is required.');
 
-  const validatedPublicId = validateRoomCalendarInput(publicCalendarId);
   const { error } = await supabase
     .from('rooms')
     .update({
-      google_calendar_url: validatedPublicId,
       calendar_sync_enabled: Boolean(syncEnabled),
       updated_at: new Date().toISOString()
     })
     .eq('id', roomId);
 
   if (error) {
-    // Graceful fallback if calendar_sync_enabled column has not been migrated yet
     if (String(error.message || '').includes('calendar_sync_enabled')) {
-      const fallback = await supabase
-        .from('rooms')
-        .update({
-          google_calendar_url: validatedPublicId,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', roomId);
-      if (fallback.error) throw fallback.error;
       return;
     }
     throw error;
@@ -236,7 +226,7 @@ export async function saveRoomCalendarUrlsToDb(roomCalendarUrls) {
  */
 export async function fetchAppSettingsFromDb() {
   if (!supabase) {
-    return { autoSyncEnabled: true, syncIntervalSeconds: 60 };
+    return { autoSyncEnabled: true, syncIntervalSeconds: 15 };
   }
 
   const { data, error } = await supabase
@@ -247,12 +237,12 @@ export async function fetchAppSettingsFromDb() {
 
   if (error) throw error;
   if (!data) {
-    return { autoSyncEnabled: true, syncIntervalSeconds: 60 };
+    return { autoSyncEnabled: true, syncIntervalSeconds: 15 };
   }
 
   return {
     autoSyncEnabled: Boolean(data.auto_sync_enabled),
-    syncIntervalSeconds: Number(data.sync_interval_seconds) || 60
+    syncIntervalSeconds: Number(data.sync_interval_seconds) || 15
   };
 }
 
@@ -282,6 +272,21 @@ export function buildHistoryId(roomId, event) {
   return `${roomId}__${evKey}__${event.startTime}`;
 }
 
+export function mapDbHistoryRowToUi(row) {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    googleEventId: row.google_event_id || '',
+    title: row.title,
+    company: row.company,
+    organizer: row.organizer || 'Calendar Host',
+    attendees: row.attendees || 1,
+    actualStart: row.start_time,
+    actualEnd: row.end_time,
+    durationMinutes: row.duration_minutes || 60
+  };
+}
+
 /**
  * Fetches persisted rental history grouped by room_id from Supabase
  */
@@ -299,18 +304,7 @@ export async function fetchRoomHistoryFromDb() {
   const grouped = {};
   for (const row of data || []) {
     if (!grouped[row.room_id]) grouped[row.room_id] = [];
-    grouped[row.room_id].push({
-      id: row.id,
-      roomId: row.room_id,
-      googleEventId: row.google_event_id || '',
-      title: row.title,
-      company: row.company,
-      organizer: row.organizer || 'Calendar Host',
-      attendees: row.attendees || 1,
-      actualStart: row.start_time,
-      actualEnd: row.end_time,
-      durationMinutes: row.duration_minutes || 60
-    });
+    grouped[row.room_id].push(mapDbHistoryRowToUi(row));
   }
   return grouped;
 }

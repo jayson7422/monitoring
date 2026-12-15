@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 :root {
-  /* Architectural Warm Paper (Light) */
-  --bg-canvas: #f5f4ef;
+  /* Architectural Warm Stone (Light — slightly darker canvas so white cards pop) */
+  --bg-canvas: #e6e4db;
   --bg-surface: #ffffff;
-  --bg-subtle: #eeece5;
+  --bg-subtle: #dedbd0;
   --bg-elevated: #faf9f5;
-  --border-line: #e2dfd6;
-  --border-strong: #cbc7ba;
+  --border-line: #d4d1c5;
+  --border-strong: #b8b4a6;
 
   --text-primary: #171715;
   --text-secondary: #4a4943;
@@ -45,12 +45,12 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --bg-canvas: #111110;
-    --bg-surface: #181816;
-    --bg-subtle: #21211e;
-    --bg-elevated: #262622;
-    --border-line: #2d2d29;
-    --border-strong: #41413b;
+    --bg-canvas: #0c0c0b;
+    --bg-surface: #1c1c19;
+    --bg-subtle: #242420;
+    --bg-elevated: #282824;
+    --border-line: #32322d;
+    --border-strong: #46463f;
     --text-primary: #f2f1eb;
     --text-secondary: #b5b3aa;
     --text-muted: #8a887f;
@@ -62,13 +62,13 @@
 }
 
 :root.dark {
-  /* Architectural Obsidian Graphite (Dark) */
-  --bg-canvas: #111110;
-  --bg-surface: #181816;
-  --bg-subtle: #21211e;
-  --bg-elevated: #262622;
-  --border-line: #2d2d29;
-  --border-strong: #41413b;
+  /* Architectural Obsidian Graphite (Dark — deeper canvas so surface cards pop) */
+  --bg-canvas: #0c0c0b;
+  --bg-surface: #1c1c19;
+  --bg-subtle: #242420;
+  --bg-elevated: #282824;
+  --border-line: #32322d;
+  --border-strong: #46463f;
 
   --text-primary: #f2f1eb;
   --text-secondary: #b5b3aa;

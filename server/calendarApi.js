@@ -1,15 +1,157 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {
   parseIcsEvents,
   getTargetDateBounds,
   doesEventMatchRoom,
-  resolveGoogleCalendarIcsUrl,
-  extractGoogleCalendarId,
   DEFAULT_CALENDAR_TIMEZONE
 } from '../src/utils/calendarUtils.js';
 
 const SECRETS_FILE_PATH = path.resolve(process.cwd(), 'server', '.calendar-secrets.json');
+
+/**
+ * Reads a server-only env var from process.env with fallback to .env.local / .env
+ * (Vite dev server does not automatically populate non-VITE_ variables into process.env)
+ */
+function readServerEnv(key) {
+  if (process.env[key]) return String(process.env[key]).trim();
+  const candidates = ['.env.local', '.env'];
+  for (const filename of candidates) {
+    const filePath = path.resolve(process.cwd(), filename);
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx === -1) continue;
+        const k = trimmed.slice(0, eqIdx).trim();
+        if (k === key) {
+          let val = trimmed.slice(eqIdx + 1).trim();
+          if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+            val = val.slice(1, -1);
+          }
+          return val.trim();
+        }
+      }
+    } catch (_) {
+      // ignore unreadable env file
+    }
+  }
+  return '';
+}
+
+function getSupabaseAdminConfig() {
+  const url = (readServerEnv('SUPABASE_URL') || readServerEnv('VITE_SUPABASE_URL')).replace(/\/+$/, '');
+  const serviceRoleKey = readServerEnv('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !serviceRoleKey) return null;
+  return { url, serviceRoleKey };
+}
+
+function getEncryptionKeyBuffer() {
+  const raw = readServerEnv('CALENDAR_SECRETS_ENCRYPTION_KEY');
+  if (!raw) return null;
+  return crypto.createHash('sha256').update(raw, 'utf8').digest();
+}
+
+function encryptSecretValue(plaintext) {
+  const raw = (plaintext || '').trim();
+  if (!raw) return '';
+  const keyBuf = getEncryptionKeyBuffer();
+  if (!keyBuf) return raw;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyBuf, iv);
+  const encrypted = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
+}
+
+function decryptSecretValue(stored) {
+  const raw = (stored || '').trim();
+  if (!raw) return '';
+  if (!raw.startsWith('enc:v1:')) return raw;
+  const keyBuf = getEncryptionKeyBuffer();
+  if (!keyBuf) {
+    throw new Error('CALENDAR_SECRETS_ENCRYPTION_KEY is required to decrypt stored calendar secrets.');
+  }
+  const parts = raw.split(':');
+  if (parts.length !== 5) return '';
+  const iv = Buffer.from(parts[2], 'base64');
+  const tag = Buffer.from(parts[3], 'base64');
+  const data = Buffer.from(parts[4], 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', keyBuf, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+}
+
+async function supabaseAdminFetch(endpoint, options = {}) {
+  const cfg = getSupabaseAdminConfig();
+  if (!cfg) return null;
+  const res = await fetch(`${cfg.url}/rest/v1/${endpoint}`, {
+    ...options,
+    headers: {
+      apikey: cfg.serviceRoleKey,
+      Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Supabase room_calendar_secrets error (${res.status}): ${text || res.statusText}`);
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+let dbMigrationAttempted = false;
+
+async function readDbSecretsMap() {
+  const rows = await supabaseAdminFetch('room_calendar_secrets?select=room_id,secret_ics_url,sync_enabled,updated_at');
+  const map = {};
+  for (const row of rows || []) {
+    map[row.room_id] = {
+      secretIcsUrl: decryptSecretValue(row.secret_ics_url),
+      syncEnabled: row.sync_enabled !== undefined ? Boolean(row.sync_enabled) : true,
+      updatedAt: row.updated_at || null
+    };
+  }
+
+  // One-time automatic migration from legacy local file into Supabase if DB table is empty
+  if (!dbMigrationAttempted && Object.keys(map).length === 0 && fs.existsSync(SECRETS_FILE_PATH)) {
+    dbMigrationAttempted = true;
+    const localStore = readSecretsStore();
+    const entries = Object.entries(localStore.rooms || {}).filter(([, c]) => Boolean(c?.secretIcsUrl));
+    if (entries.length > 0) {
+      const payload = entries.map(([roomId, c]) => ({
+        room_id: roomId,
+        secret_ics_url: encryptSecretValue(c.secretIcsUrl),
+        sync_enabled: c.syncEnabled !== undefined ? Boolean(c.syncEnabled) : true,
+        updated_at: c.updatedAt || new Date().toISOString()
+      }));
+      try {
+        await supabaseAdminFetch('room_calendar_secrets?on_conflict=room_id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify(payload)
+        });
+        for (const [roomId, c] of entries) {
+          map[roomId] = {
+            secretIcsUrl: c.secretIcsUrl,
+            syncEnabled: c.syncEnabled !== undefined ? Boolean(c.syncEnabled) : true,
+            updatedAt: c.updatedAt || new Date().toISOString()
+          };
+        }
+      } catch (_) {
+        // Keep reading cleanly if table hasn't been created yet
+      }
+    }
+  }
+
+  return map;
+}
 
 /**
  * Masks a Secret iCal URL so it is never exposed in HTTP responses or browser JS
@@ -35,7 +177,6 @@ export function validateRoomCalendarConfigPayload(payload = {}) {
   const errors = [];
   const roomId = typeof payload.roomId === 'string' ? payload.roomId.trim() : '';
   const secretIcsUrl = typeof payload.secretIcsUrl === 'string' ? payload.secretIcsUrl.trim() : undefined;
-  const publicCalendarId = typeof payload.publicCalendarId === 'string' ? payload.publicCalendarId.trim() : undefined;
   const clearSecretIcsUrl = Boolean(payload.clearSecretIcsUrl);
 
   if (!roomId) {
@@ -49,22 +190,10 @@ export function validateRoomCalendarConfigPayload(payload = {}) {
         errors.push('Secret iCal URL must use http:// or https://.');
       }
       if (!/\.ics(\?.*)?$/i.test(secretIcsUrl) && !secretIcsUrl.includes('/calendar/ical/')) {
-        errors.push('Secret iCal URL must be a valid Google Calendar .ics address.');
+        errors.push('iCal URL must be a valid Google Calendar .ics address.');
       }
     } catch (_) {
       errors.push('Secret iCal URL is not a valid URL.');
-    }
-  }
-
-  if (publicCalendarId) {
-    const isUrl = publicCalendarId.startsWith('http://') || publicCalendarId.startsWith('https://');
-    if (isUrl) {
-      const extracted = extractGoogleCalendarId(publicCalendarId);
-      if (!extracted) {
-        errors.push('Public Calendar URL must include a valid Google Calendar ID.');
-      }
-    } else if (publicCalendarId !== 'primary' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(publicCalendarId)) {
-      errors.push('Public Calendar ID must be "primary", an email/group ID (...@group.calendar.google.com), or a valid Calendar URL.');
     }
   }
 
@@ -75,7 +204,6 @@ export function validateRoomCalendarConfigPayload(payload = {}) {
       roomId,
       secretIcsUrl,
       clearSecretIcsUrl,
-      publicCalendarId,
       syncEnabled: payload.syncEnabled !== undefined ? Boolean(payload.syncEnabled) : undefined
     }
   };
@@ -116,7 +244,6 @@ export function toPublicRoomConfigDto(roomId, cfg = {}) {
     roomId,
     hasSecretIcsUrl: Boolean(secretIcsUrl),
     secretUrlMasked: maskSecretIcsUrl(secretIcsUrl),
-    publicCalendarId: (cfg.publicCalendarId || '').trim(),
     syncEnabled: cfg.syncEnabled !== undefined ? Boolean(cfg.syncEnabled) : true,
     updatedAt: cfg.updatedAt || null
   };
@@ -125,14 +252,28 @@ export function toPublicRoomConfigDto(roomId, cfg = {}) {
 /**
  * Loads all room-specific calendar configurations (masked, never exposing raw Secret iCal URLs)
  */
-export function loadAllRoomCalendarConfigs() {
+export async function loadAllRoomCalendarConfigs() {
   const store = readSecretsStore();
+  const adminCfg = getSupabaseAdminConfig();
+  let roomsMap = store.rooms || {};
+  let storageBackend = 'local-file';
+
+  if (adminCfg) {
+    try {
+      roomsMap = await readDbSecretsMap();
+      storageBackend = 'supabase';
+    } catch (_) {
+      // Fallback to local file if room_calendar_secrets table is not yet created
+    }
+  }
+
   const roomsDto = {};
-  for (const [roomId, cfg] of Object.entries(store.rooms || {})) {
+  for (const [roomId, cfg] of Object.entries(roomsMap)) {
     roomsDto[roomId] = toPublicRoomConfigDto(roomId, cfg);
   }
   return {
     syncIntervalSeconds: store.syncIntervalSeconds,
+    storageBackend,
     rooms: roomsDto
   };
 }
@@ -140,19 +281,42 @@ export function loadAllRoomCalendarConfigs() {
 /**
  * Loads a single room's protected server-side configuration by unique roomId
  */
-export function loadRoomCalendarConfig(roomId, roomCode = '') {
-  const store = readSecretsStore();
-  const saved = (roomId && store.rooms?.[roomId]) ? store.rooms[roomId] : {};
+export async function loadRoomCalendarConfig(roomId, roomCode = '') {
+  let saved = {};
+  const adminCfg = getSupabaseAdminConfig();
+
+  if (adminCfg && roomId) {
+    try {
+      const rows = await supabaseAdminFetch(
+        `room_calendar_secrets?room_id=eq.${encodeURIComponent(roomId)}&select=room_id,secret_ics_url,sync_enabled,updated_at`
+      );
+      if (Array.isArray(rows) && rows.length > 0) {
+        saved = {
+          secretIcsUrl: decryptSecretValue(rows[0].secret_ics_url),
+          syncEnabled: rows[0].sync_enabled !== undefined ? Boolean(rows[0].sync_enabled) : true,
+          updatedAt: rows[0].updated_at || null
+        };
+      }
+    } catch (_) {
+      // Fallback to local file if table is not yet created
+    }
+  }
+
+  if (!saved.secretIcsUrl) {
+    const store = readSecretsStore();
+    const localSaved = (roomId && store.rooms?.[roomId]) ? store.rooms[roomId] : {};
+    if (localSaved.secretIcsUrl || saved.syncEnabled === undefined) {
+      saved = { ...localSaved, ...saved };
+    }
+  }
 
   // Optional room-specific env var fallback (e.g. GCAL_SECRET_ICS_LPOG_MR1)
   const envKeySuffix = (roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  const envSecret = envKeySuffix ? (process.env[`GCAL_SECRET_ICS_${envKeySuffix}`] || '').trim() : '';
-  const envPublic = envKeySuffix ? (process.env[`GCAL_PUBLIC_CALENDAR_ID_${envKeySuffix}`] || '').trim() : '';
+  const envSecret = envKeySuffix ? (readServerEnv(`GCAL_SECRET_ICS_${envKeySuffix}`) || '').trim() : '';
 
   return {
     roomId,
     secretIcsUrl: (saved.secretIcsUrl || envSecret || '').trim(),
-    publicCalendarId: (saved.publicCalendarId || envPublic || '').trim(),
     syncEnabled: saved.syncEnabled !== undefined ? Boolean(saved.syncEnabled) : true
   };
 }
@@ -160,7 +324,7 @@ export function loadRoomCalendarConfig(roomId, roomCode = '') {
 /**
  * Validates and saves a single room's independent calendar configuration by unique roomId
  */
-export function saveRoomCalendarConfigServer(payload) {
+export async function saveRoomCalendarConfigServer(payload) {
   const { valid, errors, normalized } = validateRoomCalendarConfigPayload(payload);
   if (!valid) {
     const err = new Error(errors.join(' '));
@@ -168,8 +332,8 @@ export function saveRoomCalendarConfigServer(payload) {
     throw err;
   }
 
-  const store = readSecretsStore();
-  const existing = store.rooms[normalized.roomId] || {};
+  const adminCfg = getSupabaseAdminConfig();
+  const existing = await loadRoomCalendarConfig(normalized.roomId);
 
   const nextRoomCfg = {
     secretIcsUrl: normalized.clearSecretIcsUrl
@@ -177,15 +341,27 @@ export function saveRoomCalendarConfigServer(payload) {
       : normalized.secretIcsUrl !== undefined && normalized.secretIcsUrl !== ''
       ? normalized.secretIcsUrl
       : (existing.secretIcsUrl || ''),
-    publicCalendarId: normalized.publicCalendarId !== undefined
-      ? normalized.publicCalendarId
-      : (existing.publicCalendarId || ''),
     syncEnabled: normalized.syncEnabled !== undefined
       ? normalized.syncEnabled
       : (existing.syncEnabled !== undefined ? Boolean(existing.syncEnabled) : true),
     updatedAt: new Date().toISOString()
   };
 
+  if (adminCfg) {
+    await supabaseAdminFetch('room_calendar_secrets?on_conflict=room_id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({
+        room_id: normalized.roomId,
+        secret_ics_url: encryptSecretValue(nextRoomCfg.secretIcsUrl),
+        sync_enabled: nextRoomCfg.syncEnabled,
+        updated_at: nextRoomCfg.updatedAt
+      })
+    });
+    return toPublicRoomConfigDto(normalized.roomId, nextRoomCfg);
+  }
+
+  const store = readSecretsStore();
   store.rooms[normalized.roomId] = nextRoomCfg;
   writeSecretsStore(store);
 
@@ -195,8 +371,18 @@ export function saveRoomCalendarConfigServer(payload) {
 /**
  * Deletes a room's server-side calendar config when the room is removed
  */
-export function deleteRoomCalendarConfigServer(roomId) {
+export async function deleteRoomCalendarConfigServer(roomId) {
   if (!roomId) return;
+  const adminCfg = getSupabaseAdminConfig();
+  if (adminCfg) {
+    try {
+      await supabaseAdminFetch(`room_calendar_secrets?room_id=eq.${encodeURIComponent(roomId)}`, {
+        method: 'DELETE'
+      });
+    } catch (_) {
+      // ignore if table not yet created
+    }
+  }
   const store = readSecretsStore();
   if (store.rooms && store.rooms[roomId]) {
     delete store.rooms[roomId];
@@ -241,8 +427,7 @@ export async function fetchServerCalendarEvents({
   roomId = '',
   targetDate,
   roomCode = '',
-  roomName = '',
-  publicCalendarId = ''
+  roomName = ''
 }) {
   if (!roomId) {
     const err = new Error('roomId is required to fetch room-specific calendar events.');
@@ -250,7 +435,7 @@ export async function fetchServerCalendarEvents({
     throw err;
   }
 
-  const roomConfig = loadRoomCalendarConfig(roomId, roomCode);
+  const roomConfig = await loadRoomCalendarConfig(roomId, roomCode);
   if (!roomConfig.syncEnabled) {
     return {
       syncEnabled: false,
@@ -259,17 +444,8 @@ export async function fetchServerCalendarEvents({
     };
   }
 
-  const sources = [];
-  if (roomConfig.secretIcsUrl) {
-    sources.push(roomConfig.secretIcsUrl);
-  }
-  const effectivePublicId = (publicCalendarId || roomConfig.publicCalendarId || '').trim();
-  if (effectivePublicId) {
-    sources.push(effectivePublicId);
-  }
-
-  if (sources.length === 0) {
-    const err = new Error('No Secret iCal URL or Public Calendar ID configured for this room.');
+  if (!roomConfig.secretIcsUrl) {
+    const err = new Error('No Secret iCal URL configured for this room.');
     err.statusCode = 400;
     throw err;
   }
@@ -277,52 +453,56 @@ export async function fetchServerCalendarEvents({
   const { dayStartMs, dayEndMs } = getTargetDateBounds(targetDate);
   const nowMs = Date.now();
 
-  const settled = await Promise.allSettled(
-    sources.map(async (source) => {
-      const icsUrl = resolveGoogleCalendarIcsUrl(source);
-      const response = await fetch(icsUrl, {
-        headers: { Accept: 'text/calendar, text/plain, */*' }
-      });
+  const sep = roomConfig.secretIcsUrl.includes('?') ? '&' : '?';
+  const freshIcsUrl = `${roomConfig.secretIcsUrl}${sep}_cb=${Math.floor(nowMs / 10000)}`;
 
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          throw new Error('Google Calendar access denied (401/403). Check calendar sharing or Secret iCal URL.');
-        }
-        if (response.status === 404) {
-          throw new Error('Calendar feed not found or private (404). Verify this room\'s Secret iCal URL or Public Calendar ID.');
-        }
-        throw new Error(`Calendar feed returned HTTP ${response.status}.`);
-      }
+  const response = await fetch(freshIcsUrl, {
+    cache: 'no-store',
+    headers: {
+      Accept: 'text/calendar, text/plain, */*',
+      'Cache-Control': 'no-cache, no-store, max-age=0',
+      Pragma: 'no-cache'
+    }
+  });
 
-      const text = await response.text();
-      if (!text.includes('BEGIN:VCALENDAR')) {
-        throw new Error('Invalid iCalendar (.ics) response received from Google Calendar.');
-      }
-
-      return parseIcsEvents(text, dayStartMs, dayEndMs).filter(ev => {
-        const startMs = new Date(ev.startTime).getTime();
-        const endMs = new Date(ev.endTime).getTime();
-        return startMs <= dayEndMs && endMs > dayStartMs && doesEventMatchRoom(ev, roomCode, roomName);
-      });
-    })
-  );
-
-  const fulfilled = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
-  const rejected = settled.filter(r => r.status === 'rejected').map(r => r.reason?.message || 'Failed to sync calendar.');
-
-  if (fulfilled.length === 0 && rejected.length > 0) {
-    const err = new Error(rejected[0]);
-    err.statusCode = 502;
-    throw err;
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw Object.assign(
+        new Error('Google Calendar access denied (401/403). Verify this room\'s Secret iCal URL.'),
+        { statusCode: 502 }
+      );
+    }
+    if (response.status === 404) {
+      throw Object.assign(
+        new Error('Secret iCal feed not found (404). Verify this room\'s Secret iCal URL in Calendar Settings.'),
+        { statusCode: 502 }
+      );
+    }
+    throw Object.assign(
+      new Error(`Calendar feed returned HTTP ${response.status}.`),
+      { statusCode: 502 }
+    );
   }
 
+  const text = await response.text();
+  if (!text.includes('BEGIN:VCALENDAR')) {
+    throw Object.assign(
+      new Error('Invalid iCalendar (.ics) response received from Google Calendar.'),
+      { statusCode: 502 }
+    );
+  }
+
+  const matched = parseIcsEvents(text, dayStartMs, dayEndMs).filter(ev => {
+    const startMs = new Date(ev.startTime).getTime();
+    const endMs = new Date(ev.endTime).getTime();
+    return startMs <= dayEndMs && endMs > dayStartMs && doesEventMatchRoom(ev, roomCode, roomName);
+  });
+
   const deduped = new Map();
-  for (const list of fulfilled) {
-    for (const ev of list) {
-      const key = `${ev.googleEventId || ev.title}__${ev.startTime}`;
-      if (!deduped.has(key)) {
-        deduped.set(key, enrichEventMetadata(ev, roomName, roomCode, nowMs));
-      }
+  for (const ev of matched) {
+    const key = `${ev.googleEventId || ev.title}__${ev.startTime}`;
+    if (!deduped.has(key)) {
+      deduped.set(key, enrichEventMetadata(ev, roomName, roomCode, nowMs));
     }
   }
 
@@ -360,6 +540,7 @@ function readJsonBody(req) {
 function sendJson(res, statusCode, data) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(data));
 }
 
@@ -375,7 +556,7 @@ export async function calendarApiMiddleware(req, res, next) {
   try {
     // List all per-room calendar configs (masked)
     if (req.method === 'GET' && reqUrl.pathname === '/api/calendar/rooms') {
-      const data = loadAllRoomCalendarConfigs();
+      const data = await loadAllRoomCalendarConfigs();
       return sendJson(res, 200, { ok: true, ...data });
     }
 
@@ -383,19 +564,19 @@ export async function calendarApiMiddleware(req, res, next) {
     if (req.method === 'POST' && reqUrl.pathname.startsWith('/api/calendar/rooms/')) {
       const roomId = decodeURIComponent(reqUrl.pathname.slice('/api/calendar/rooms/'.length));
       const body = await readJsonBody(req);
-      const saved = saveRoomCalendarConfigServer({ ...body, roomId });
+      const saved = await saveRoomCalendarConfigServer({ ...body, roomId });
       return sendJson(res, 200, { ok: true, room: saved });
     }
 
     if (req.method === 'POST' && reqUrl.pathname === '/api/calendar/rooms') {
       const body = await readJsonBody(req);
-      const saved = saveRoomCalendarConfigServer(body);
+      const saved = await saveRoomCalendarConfigServer(body);
       return sendJson(res, 200, { ok: true, room: saved });
     }
 
     if (req.method === 'DELETE' && reqUrl.pathname.startsWith('/api/calendar/rooms/')) {
       const roomId = decodeURIComponent(reqUrl.pathname.slice('/api/calendar/rooms/'.length));
-      deleteRoomCalendarConfigServer(roomId);
+      await deleteRoomCalendarConfigServer(roomId);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -405,8 +586,8 @@ export async function calendarApiMiddleware(req, res, next) {
       const store = readSecretsStore();
       if (body.syncIntervalSeconds !== undefined) {
         const interval = Number(body.syncIntervalSeconds);
-        if (Number.isNaN(interval) || interval < 15 || interval > 3600) {
-          return sendJson(res, 400, { ok: false, error: 'Sync interval must be between 15 and 3600 seconds.' });
+        if (Number.isNaN(interval) || interval < 10 || interval > 3600) {
+          return sendJson(res, 400, { ok: false, error: 'Sync interval must be between 10 and 3600 seconds.' });
         }
         store.syncIntervalSeconds = interval;
         writeSecretsStore(store);
@@ -420,14 +601,12 @@ export async function calendarApiMiddleware(req, res, next) {
       const targetDate = reqUrl.searchParams.get('date') || undefined;
       const roomCode = reqUrl.searchParams.get('roomCode') || '';
       const roomName = reqUrl.searchParams.get('roomName') || '';
-      const publicCalendarId = reqUrl.searchParams.get('publicCalendarId') || '';
 
       const result = await fetchServerCalendarEvents({
         roomId,
         targetDate,
         roomCode,
-        roomName,
-        publicCalendarId
+        roomName
       });
       return sendJson(res, 200, { ok: true, ...result });
     }

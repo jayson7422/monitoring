@@ -48,6 +48,20 @@ create table if not exists public.room_history (
 create index if not exists idx_room_history_room_end
   on public.room_history (room_id, end_time desc);
 
+-- 3b. Server-Only Room Calendar Secrets table (NEVER exposed to browser/anon/authenticated roles)
+-- Accessed exclusively by the backend server using SUPABASE_SERVICE_ROLE_KEY
+create table if not exists public.room_calendar_secrets (
+  room_id text primary key references public.rooms(id) on delete cascade,
+  secret_ics_url text not null default '',
+  sync_enabled boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+revoke all on table public.room_calendar_secrets from public, anon, authenticated;
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.room_calendar_secrets to service_role;
+alter table public.room_calendar_secrets enable row level security;
+
 -- 4. Grant table permissions & Enable Row Level Security (RLS)
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on table public.rooms to authenticated;

@@ -27,7 +27,6 @@ export default function AdminMetrics({
       subtitle: `${occupancyRate}% ${isViewingToday ? 'live occupancy' : 'scheduled'}`,
       value: totalRooms,
       icon: DoorClosed,
-      accentBar: 'bg-ink',
       iconClass: 'text-ink-secondary',
       countClass: 'text-ink'
     },
@@ -37,7 +36,6 @@ export default function AdminMetrics({
       subtitle: `${availableCount} ${isViewingToday ? 'vacant now' : 'unbooked'}`,
       value: occupiedCount,
       icon: Users2,
-      accentBar: 'bg-sky-600 dark:bg-sky-400',
       iconClass: 'text-sky-600 dark:text-sky-400',
       countClass: 'text-ink'
     },
@@ -47,7 +45,6 @@ export default function AdminMetrics({
       subtitle: 'Ready for booking',
       value: availableCount,
       icon: CheckCircle2,
-      accentBar: 'bg-launchpad-olive dark:bg-launchpad-lime',
       iconClass: 'text-launchpad-olive dark:text-launchpad-lime',
       countClass: 'text-ink'
     },
@@ -57,7 +54,6 @@ export default function AdminMetrics({
       subtitle: 'Check for extension',
       value: warningCount30,
       icon: AlertTriangle,
-      accentBar: 'bg-amber-600 dark:bg-amber-400',
       iconClass: warningCount30 > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-ink-muted',
       countClass: warningCount30 > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-ink-muted'
     },
@@ -67,7 +63,6 @@ export default function AdminMetrics({
       subtitle: 'Knock or conclude',
       value: criticalCount10,
       icon: AlertOctagon,
-      accentBar: 'bg-rose-600 dark:bg-rose-400',
       iconClass: criticalCount10 > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-ink-muted',
       countClass: criticalCount10 > 0 ? 'text-rose-700 dark:text-rose-300' : 'text-ink-muted'
     }
@@ -109,7 +104,7 @@ export default function AdminMetrics({
               type="button"
               onClick={() => setActiveFilter(isActive ? 'all' : row.id)}
               aria-pressed={isActive}
-              className={`relative w-full text-left px-3 py-2.5 flex items-center justify-between gap-3 ${
+              className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-3 ${
                 layout !== 'sidebar' ? 'border border-line rounded-md' : ''
               } ${
                 isActive
@@ -117,13 +112,6 @@ export default function AdminMetrics({
                   : 'bg-surface hover:bg-subtle/60'
               }`}
             >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute left-0 top-0 bottom-0 w-[3px] ${row.accentBar}`}
-                />
-              )}
-
               <div className="flex items-center gap-2.5 min-w-0">
                 <IconComponent className={`w-4 h-4 shrink-0 ${row.iconClass}`} aria-hidden="true" />
                 <div className="min-w-0">

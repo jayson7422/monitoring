@@ -25,7 +25,6 @@ export default function RoomCard({
   onStartMeeting,
   onOpenDetailsModal
 }) {
-  const historyItems = room.sessionHistory || [];
   const timeDetails = getRoomTimeDetails(room, currentTime);
   const isBooked = isViewingToday && !!room.currentBooking;
   const isLive = isBooked && timeDetails.isStarted;
@@ -33,34 +32,34 @@ export default function RoomCard({
   const scheduledForDate = room.upcomingBookings || [];
   const hasScheduledOnOtherDate = !isViewingToday && scheduledForDate.length > 0;
 
-  let railClass = 'border-l-launchpad-olive dark:border-l-launchpad-lime';
+  let borderClass = 'border-line';
   let statusBadgeClass = 'text-launchpad-olive dark:text-launchpad-lime bg-launchpad-olive-soft/75 dark:bg-launchpad-lime/10 border-launchpad-olive/20 dark:border-launchpad-lime/25';
   let progressBarClass = 'bg-launchpad-olive dark:bg-launchpad-lime';
   let surfaceTint = 'bg-surface';
 
   if (isLive) {
     if (isClientLate) {
-      railClass = 'border-l-rose-600 dark:border-l-rose-400';
+      borderClass = 'border-rose-300 dark:border-rose-700/70';
       statusBadgeClass = 'bg-rose-600 text-white border-rose-600';
       progressBarClass = 'bg-rose-600 dark:bg-rose-400';
-      surfaceTint = 'bg-rose-50/40 dark:bg-rose-950/20';
+      surfaceTint = 'bg-[#fff6f7] dark:bg-[#231417]';
     } else if (timeDetails.isOverdue || timeDetails.isCritical10) {
-      railClass = 'border-l-rose-600 dark:border-l-rose-400';
+      borderClass = 'border-rose-300 dark:border-rose-700/70';
       statusBadgeClass = 'bg-rose-600 text-white border-rose-600';
       progressBarClass = 'bg-rose-600 dark:bg-rose-400';
-      surfaceTint = 'bg-rose-50/35 dark:bg-rose-950/15';
+      surfaceTint = 'bg-[#fff6f7] dark:bg-[#231417]';
     } else if (timeDetails.isWarning30) {
-      railClass = 'border-l-amber-600 dark:border-l-amber-400';
-      statusBadgeClass = 'bg-amber-500 text-[#16180c] border-amber-500';
+      borderClass = 'border-amber-300 dark:border-amber-700/70';
+      statusBadgeClass = 'bg-amber-400 text-[#16180c] border-amber-500';
       progressBarClass = 'bg-amber-500 dark:bg-amber-400';
-      surfaceTint = 'bg-amber-50/35 dark:bg-amber-950/15';
+      surfaceTint = 'bg-[#fffcf2] dark:bg-[#221c11]';
     } else {
-      railClass = 'border-l-sky-600 dark:border-l-sky-400';
-      statusBadgeClass = 'text-sky-800 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800/80';
-      progressBarClass = 'bg-sky-600 dark:bg-sky-400';
+      borderClass = 'border-emerald-300/90 dark:border-emerald-800/70';
+      statusBadgeClass = 'text-emerald-800 dark:text-emerald-200 bg-emerald-100/80 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700/80';
+      progressBarClass = 'bg-emerald-600 dark:bg-emerald-400';
+      surfaceTint = 'bg-[#f4fcf7] dark:bg-[#14221b]';
     }
   } else if (hasScheduledOnOtherDate) {
-    railClass = 'border-l-amber-600 dark:border-l-amber-400';
     statusBadgeClass = 'text-amber-900 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/80';
   }
 
@@ -72,7 +71,7 @@ export default function RoomCard({
 
   return (
     <article
-      className={`rounded-lg border border-line border-l-[3px] ${railClass} ${surfaceTint} flex flex-col justify-between overflow-hidden hover:border-line-strong transition-colors`}
+      className={`rounded-lg border ${borderClass} ${surfaceTint} shadow-sm flex flex-col justify-between overflow-hidden hover:border-line-strong transition-colors`}
     >
       {/* Card Main Content */}
       <div className="p-4 space-y-3.5">
@@ -232,46 +231,6 @@ export default function RoomCard({
             )}
           </div>
         )}
-
-        {/* Native Collapsible Rental History Disclosure */}
-        <details className="disclosure-panel pt-2.5 border-t border-line/70">
-          <summary className="text-xs font-mono text-ink-muted hover:text-ink py-0.5 select-none">
-            <span>Rental History ({historyItems.length})</span>
-          </summary>
-
-          <div className="pt-2">
-            {historyItems.length > 0 ? (
-              <ul className="divide-y divide-line/60">
-                {historyItems.slice(0, 3).map((entry) => {
-                  const start = new Date(entry.actualStart);
-                  const end = new Date(entry.actualEnd);
-                  return (
-                    <li
-                      key={entry.id}
-                      className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-ink truncate block">
-                          {entry.title || entry.company}
-                        </span>
-                        <span className="text-ink-muted font-mono tabular-nums">
-                          {start.toLocaleDateString([], { month: 'short', day: 'numeric' })} · {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}–{end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <span className="font-mono font-semibold text-ink-secondary tabular-nums shrink-0">
-                        {entry.durationMinutes}m
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-xs text-ink-muted py-1">
-                No rental history recorded yet.
-              </p>
-            )}
-          </div>
-        </details>
       </div>
 
       {/* Hairline Footer Bar */}

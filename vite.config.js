@@ -28,7 +28,10 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
-    proxy: gcalProxy
+    proxy: gcalProxy,
+    watch: {
+      ignored: ['**/server/.calendar-secrets.json']
+    }
   },
   preview: {
     port: 4173,

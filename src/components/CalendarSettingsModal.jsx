@@ -5,7 +5,6 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertTriangle,
-  ExternalLink,
   Save,
   Link2,
   Clock,
@@ -16,7 +15,6 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { getGoogleCalendarViewUrl } from '../utils/calendarUtils';
 
 function RoomCalendarSettingsRow({
   room,
@@ -29,9 +27,6 @@ function RoomCalendarSettingsRow({
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [secretIcsInput, setSecretIcsInput] = useState('');
-  const [publicCalendarId, setPublicCalendarId] = useState(
-    serverConfig?.publicCalendarId || room.googleCalendarUrl || ''
-  );
   const [syncEnabled, setSyncEnabled] = useState(
     serverConfig?.syncEnabled !== undefined
       ? Boolean(serverConfig.syncEnabled)
@@ -41,19 +36,17 @@ function RoomCalendarSettingsRow({
   const [feedback, setFeedback] = useState(null);
 
   const secretId = useId();
-  const publicId = useId();
 
   useEffect(() => {
-    setPublicCalendarId(serverConfig?.publicCalendarId || room.googleCalendarUrl || '');
     setSyncEnabled(
       serverConfig?.syncEnabled !== undefined
         ? Boolean(serverConfig.syncEnabled)
         : (room.calendarSyncEnabled !== false)
     );
-  }, [serverConfig, room.googleCalendarUrl, room.calendarSyncEnabled]);
+  }, [serverConfig, room.calendarSyncEnabled]);
 
   const hasSecret = Boolean(serverConfig?.hasSecretIcsUrl);
-  const isLinked = hasSecret || Boolean(publicCalendarId.trim());
+  const isLinked = hasSecret;
 
   const handleSave = async (clearSecret = false) => {
     setIsSaving(true);
@@ -62,7 +55,6 @@ function RoomCalendarSettingsRow({
       await onSaveRoomCalendarSettings(room.id, {
         secretIcsUrl: secretIcsInput.trim() || undefined,
         clearSecretIcsUrl: clearSecret,
-        publicCalendarId: publicCalendarId.trim(),
         syncEnabled
       });
       setSecretIcsInput('');
@@ -70,7 +62,7 @@ function RoomCalendarSettingsRow({
         type: 'success',
         text: clearSecret
           ? 'Secret iCal URL cleared for this room.'
-          : 'Room calendar settings saved.'
+          : 'Room Secret iCal settings saved.'
       });
     } catch (err) {
       setFeedback({
@@ -157,19 +149,6 @@ function RoomCalendarSettingsRow({
             <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
-          {publicCalendarId.trim() && (
-            <a
-              href={getGoogleCalendarViewUrl(publicCalendarId)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 rounded-md bg-surface hover:bg-subtle border border-line text-ink-muted hover:text-ink"
-              title="Open in Google Calendar"
-              aria-label={`Open ${room.name} in Google Calendar`}
-            >
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
-          )}
-
           {onDeleteRoom && (
             <button
               type="button"
@@ -186,41 +165,24 @@ function RoomCalendarSettingsRow({
 
       {isExpanded && (
         <div className="mt-3.5 pt-3.5 border-t border-line space-y-3 bg-elevated -mx-4 px-4 pb-1 -mb-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={secretId} className="block text-xs font-semibold text-ink-secondary mb-1">
-                Secret iCal URL (server-side only)
-              </label>
-              <input
-                id={secretId}
-                type="password"
-                value={secretIcsInput}
-                onChange={(e) => setSecretIcsInput(e.target.value)}
-                placeholder={
-                  hasSecret
-                    ? `Saved (${serverConfig.secretUrlMasked}) — paste to replace`
-                    : 'https://calendar.google.com/calendar/ical/.../basic.ics'
-                }
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
-              />
-            </div>
-
-            <div>
-              <label htmlFor={publicId} className="block text-xs font-semibold text-ink-secondary mb-1">
-                Public Calendar ID
-              </label>
-              <input
-                id={publicId}
-                type="text"
-                value={publicCalendarId}
-                onChange={(e) => setPublicCalendarId(e.target.value)}
-                placeholder="c_...@group.calendar.google.com"
-                spellCheck={false}
-                className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
-              />
-            </div>
+          <div>
+            <label htmlFor={secretId} className="block text-xs font-semibold text-ink-secondary mb-1">
+              Secret iCal URL (server-side only)
+            </label>
+            <input
+              id={secretId}
+              type="password"
+              value={secretIcsInput}
+              onChange={(e) => setSecretIcsInput(e.target.value)}
+              placeholder={
+                hasSecret
+                  ? `Saved (${serverConfig.secretUrlMasked}) — paste new Secret iCal URL to replace`
+                  : 'https://calendar.google.com/calendar/ical/.../private-.../basic.ics'
+              }
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs font-mono text-ink placeholder:text-ink-muted"
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -260,10 +222,10 @@ function RoomCalendarSettingsRow({
           {feedback && (
             <div
               role={feedback.type === 'error' ? 'alert' : 'status'}
-              className={`text-xs px-3 py-2 rounded-md border border-l-[3px] ${
+              className={`text-xs px-3 py-2 rounded-md border ${
                 feedback.type === 'error'
-                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 border-l-rose-600 text-rose-800 dark:text-rose-200'
-                  : 'bg-surface border-line border-l-launchpad-olive dark:border-l-launchpad-lime text-ink'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  : 'bg-surface border-line text-ink'
               }`}
             >
               {feedback.text}
@@ -349,10 +311,7 @@ export default function CalendarSettingsModal({
     wasOpenRef.current = isOpen;
   }, [isOpen, calendarConfig, rooms.length]);
 
-  const linkedCount = rooms.filter((r) => {
-    const cfg = roomCalendarConfigs[r.id];
-    return Boolean(cfg?.hasSecretIcsUrl || cfg?.publicCalendarId || r.googleCalendarUrl?.trim());
-  }).length;
+  const linkedCount = rooms.filter((r) => Boolean(roomCalendarConfigs[r.id]?.hasSecretIcsUrl)).length;
 
   const openAddForm = () => {
     setFormMode('add');
@@ -442,7 +401,7 @@ export default function CalendarSettingsModal({
               Room Calendar Feeds &amp; Sync
             </h1>
             <p className="text-xs text-ink-muted mt-0.5">
-              Configure an independent Secret iCal URL, Public Calendar ID, and sync toggle per room.
+              Configure an independent Secret iCal URL and sync toggle per room.
             </p>
           </div>
         </div>
@@ -460,10 +419,10 @@ export default function CalendarSettingsModal({
       {/* Scrollable Body */}
       <div className="p-6 space-y-5 overflow-y-auto">
         {/* Status & Sync All Bar */}
-        <div className={`p-3.5 rounded-md border border-l-[3px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+        <div className={`p-3.5 rounded-md border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
           linkedCount > 0
-            ? 'bg-elevated border-line border-l-launchpad-olive dark:border-l-launchpad-lime'
-            : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 border-l-amber-600 dark:border-l-amber-400'
+            ? 'bg-elevated border-line'
+            : 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800'
         }`}>
           <div className="flex items-start gap-2.5 min-w-0">
             {linkedCount > 0 ? (
@@ -479,8 +438,8 @@ export default function CalendarSettingsModal({
               </div>
               <div className="text-ink-secondary mt-0.5">
                 {linkedCount > 0
-                  ? `Each room syncs independently using its own credentials.${lastSyncTime ? ` Last synced ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}`
-                  : 'Select Calendar on any room below to set its Secret iCal URL or Public Calendar ID.'}
+                  ? `Each room syncs independently using its own Secret iCal URL.${lastSyncTime ? ` Last synced ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}`
+                  : 'Select Calendar on any room below to set its Secret iCal URL.'}
               </div>
             </div>
           </div>
@@ -520,6 +479,7 @@ export default function CalendarSettingsModal({
               disabled={!autoSyncEnabled}
               className="bg-surface border border-line-strong rounded-md px-2.5 py-1 text-xs font-semibold text-ink disabled:opacity-50"
             >
+              <option value={10}>10 seconds (Real-time)</option>
               <option value={15}>15 seconds</option>
               <option value={30}>30 seconds</option>
               <option value={60}>1 minute</option>
@@ -610,11 +570,18 @@ export default function CalendarSettingsModal({
                 <input
                   id="room-floor"
                   type="text"
+                  list="room-location-options"
                   value={roomFloor}
                   onChange={(e) => setRoomFloor(e.target.value)}
-                  placeholder="e.g. Launchpad Suite (LP3)"
+                  placeholder="e.g. Team Launchpad"
                   className="w-full rounded-md bg-surface border border-line-strong px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
                 />
+                <datalist id="room-location-options">
+                  <option value="Launchpad Coworking (LP1)" />
+                  <option value="Launchpad Suite (LP3)" />
+                  <option value="LPOG (One Griffinstone)" />
+                  <option value="Team Launchpad" />
+                </datalist>
               </div>
 
               <div>

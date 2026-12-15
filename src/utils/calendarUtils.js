@@ -613,94 +613,6 @@ export function parseIcsEvents(icsText, rangeStartMs = null, rangeEndMs = null) 
 }
 
 /**
- * Fetches events from Google Calendar REST API v3 using a Calendar ID and API key
- */
-async function fetchEventsViaGoogleApi({ calendarId, dayStartMs, dayEndMs, apiKey }) {
-  const params = new URLSearchParams({
-    singleEvents: 'true',
-    orderBy: 'startTime',
-    timeMin: new Date(dayStartMs).toISOString(),
-    timeMax: new Date(dayEndMs).toISOString(),
-    timeZone: DEFAULT_CALENDAR_TIMEZONE,
-    maxResults: '250',
-    key: apiKey
-  });
-
-  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Google Calendar API access denied (401/403). Check VITE_GOOGLE_CALENDAR_API_KEY permissions or use a Secret iCal (.ics) URL.');
-    }
-    if (response.status === 404) {
-      throw new Error(`Calendar ID "${calendarId}" not found or private (404). Share the calendar publicly, paste its Secret iCal (.ics) URL, or check VITE_GOOGLE_CALENDAR_API_KEY.`);
-    }
-    throw new Error(`Google Calendar API error (HTTP ${response.status})`);
-  }
-
-  const data = await response.json();
-  const items = Array.isArray(data.items) ? data.items : [];
-
-  return items
-    .filter(item => item.status !== 'cancelled' && (item.start?.dateTime || item.start?.date))
-    .map((item, idx) => {
-      const startIso = item.start.dateTime || `${item.start.date}T00:00:00+08:00`;
-      const endIso = item.end?.dateTime || (item.end?.date ? `${item.end.date}T00:00:00+08:00` : new Date(new Date(startIso).getTime() + 60 * 60 * 1000).toISOString());
-      const summary = item.summary || 'Reserved Session';
-      const organizerName = item.organizer?.displayName || item.organizer?.email || 'Calendar Host';
-
-      return {
-        id: item.id || `gapi-${idx}-${startIso}`,
-        googleEventId: item.id || '',
-        googleCalendarSynced: true,
-        htmlLink: item.htmlLink || null,
-        company: extractCompanyLabel(summary, item.organizer?.displayName),
-        title: summary,
-        location: item.location || '',
-        organizer: organizerName,
-        organizerRole: 'Google Calendar API',
-        organizerEmail: item.organizer?.email || '',
-        attendees: Math.max(1, Array.isArray(item.attendees) ? item.attendees.length : 1),
-        startTime: new Date(startIso).toISOString(),
-        endTime: new Date(endIso).toISOString(),
-        notes: (item.description || '').slice(0, 220),
-        extendedCount: 0,
-        isStarted: true
-      };
-    });
-}
-
-/**
- * Fetches events from an iCal (.ics) URL with clear setup guidance on 401/403/404
- */
-async function fetchEventsViaIcs({ singleEntry, dayStartMs, dayEndMs }) {
-  const icsUrl = resolveGoogleCalendarIcsUrl(singleEntry);
-  const fetchUrl = toProxiedUrl(icsUrl);
-  const response = await fetch(fetchUrl, {
-    headers: {
-      Accept: 'text/calendar, text/plain, */*'
-    }
-  });
-
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Calendar access denied (401/403). Enable "Make available to public", paste the Secret iCal (.ics) URL, or configure VITE_GOOGLE_CALENDAR_API_KEY.');
-    }
-    if (response.status === 404) {
-      throw new Error('Calendar not found or private (404). Enable "Make available to public" in Google Calendar settings, paste its Secret iCal (.ics) URL, or set VITE_GOOGLE_CALENDAR_API_KEY.');
-    }
-    throw new Error(`HTTP ${response.status} while fetching calendar`);
-  }
-
-  const text = await response.text();
-  if (!text.includes('BEGIN:VCALENDAR')) {
-    throw new Error('Invalid calendar response. Ensure the entry is a valid Google Calendar ID, Public URL, or .ics link.');
-  }
-
-  return parseIcsEvents(text, dayStartMs, dayEndMs);
-}
-
-/**
  * Fetches all per-room calendar configs (masked, never exposing Secret iCal URLs)
  */
 export async function fetchAllRoomCalendarConfigs() {
@@ -716,7 +628,7 @@ export async function fetchAllRoomCalendarConfigs() {
 }
 
 /**
- * Validates and saves a specific room's calendar config on the server by unique roomId
+ * Validates and saves a specific room's Secret iCal config on the server by unique roomId
  */
 export async function saveRoomCalendarConfig(roomId, payload) {
   const response = await fetch(`/api/calendar/rooms/${encodeURIComponent(roomId)}`, {
@@ -758,13 +670,12 @@ export async function saveServerSyncInterval(syncIntervalSeconds) {
 /**
  * Fetches synchronized events for a SPECIFIC roomId from the protected backend /api/calendar/events endpoint
  */
-export async function fetchServerCalendarEvents({ roomId, targetDate, roomCode = '', roomName = '', publicCalendarId = '' }) {
+export async function fetchServerCalendarEvents({ roomId, targetDate, roomCode = '', roomName = '' }) {
   const params = new URLSearchParams();
   if (roomId) params.set('roomId', roomId);
   if (targetDate) params.set('date', typeof targetDate === 'string' ? targetDate : toLocalDateString(targetDate));
   if (roomCode) params.set('roomCode', roomCode);
   if (roomName) params.set('roomName', roomName);
-  if (publicCalendarId) params.set('publicCalendarId', publicCalendarId);
 
   const response = await fetch(`/api/calendar/events?${params.toString()}`);
   const data = await response.json();
@@ -775,92 +686,26 @@ export async function fetchServerCalendarEvents({ roomId, targetDate, roomCode =
 }
 
 /**
- * Fetches all events for a single room on a specific date using ONLY that room's own calendar config
+ * Fetches all events for a single room on a specific date exclusively via its server-side Secret iCal URL
  */
 export async function fetchRoomCalendarEvents({
   roomId = '',
-  calendarUrl = '',
   targetDate,
   roomCode = '',
   roomName = '',
   hasServerSecret = false
 }) {
-  if (hasServerSecret && roomId) {
-    const serverRes = await fetchServerCalendarEvents({
-      roomId,
-      targetDate,
-      roomCode,
-      roomName,
-      publicCalendarId: calendarUrl
-    });
-    return serverRes.events || [];
+  if (!roomId || !hasServerSecret) {
+    throw new Error('No Secret iCal URL configured for this room.');
   }
 
-  const entries = parseCalendarUrlList(calendarUrl);
-  if (entries.length === 0) {
-    throw new Error('No Google Calendar ID or URL configured for this room.');
-  }
-
-  const { dayStartMs, dayEndMs } = getTargetDateBounds(targetDate);
-  const apiKey = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CALENDAR_API_KEY)
-    ? String(import.meta.env.VITE_GOOGLE_CALENDAR_API_KEY).trim()
-    : '';
-
-  const settled = await Promise.allSettled(
-    entries.map(async (singleEntry) => {
-      const calendarId = extractGoogleCalendarId(singleEntry);
-      let rawEvents = [];
-
-      if (apiKey && calendarId && !isSecretIcalUrl(singleEntry)) {
-        try {
-          rawEvents = await fetchEventsViaGoogleApi({
-            calendarId,
-            dayStartMs,
-            dayEndMs,
-            apiKey
-          });
-        } catch (apiErr) {
-          if (/\.ics(\?.*)?$/i.test(singleEntry) || singleEntry.includes('/calendar/ical/')) {
-            rawEvents = await fetchEventsViaIcs({ singleEntry, dayStartMs, dayEndMs });
-          } else {
-            throw apiErr;
-          }
-        }
-      } else {
-        if (calendarId === 'primary') {
-          throw new Error('Calendar ID "primary" requires Google Calendar API credentials (VITE_GOOGLE_CALENDAR_API_KEY) or a Secret iCal (.ics) URL.');
-        }
-        rawEvents = await fetchEventsViaIcs({ singleEntry, dayStartMs, dayEndMs });
-      }
-
-      return rawEvents.filter(ev => {
-        const startMs = new Date(ev.startTime).getTime();
-        const endMs = new Date(ev.endTime).getTime();
-        return startMs <= dayEndMs && endMs > dayStartMs && doesEventMatchRoom(ev, roomCode, roomName);
-      });
-    })
-  );
-
-  const succeededLists = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
-  const failedReasons = settled.filter(r => r.status === 'rejected').map(r => r.reason?.message || 'Failed to sync calendar');
-
-  if (succeededLists.length === 0 && failedReasons.length > 0) {
-    throw new Error(failedReasons[0]);
-  }
-
-  const deduped = new Map();
-  for (const list of succeededLists) {
-    for (const ev of list) {
-      const key = `${ev.googleEventId || ev.title}-${ev.startTime}`;
-      if (!deduped.has(key)) {
-        deduped.set(key, ev);
-      }
-    }
-  }
-
-  return Array.from(deduped.values()).sort(
-    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
-  );
+  const serverRes = await fetchServerCalendarEvents({
+    roomId,
+    targetDate,
+    roomCode,
+    roomName
+  });
+  return serverRes.events || [];
 }
 
 const STARTED_MEETINGS_STORAGE_KEY = 'launchpad-started-meetings';

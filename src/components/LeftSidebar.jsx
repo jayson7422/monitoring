@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import {
   LayoutGrid,
   CalendarRange,
+  History,
   Settings2,
   Volume2,
   VolumeX,
@@ -20,8 +21,10 @@ export default function LeftSidebar({
   setTheme,
   onOpenCalendarSettings,
   currentUser,
+  isAdmin = false,
   onLogout,
   linkedRoomsCount,
+  historyRoomsCount = 0,
   isMobileOpen,
   onCloseMobile
 }) {
@@ -62,7 +65,8 @@ export default function LeftSidebar({
 
   const navItems = [
     { id: 'grid', label: 'Rooms Grid', icon: LayoutGrid },
-    { id: 'timeline', label: 'Timeline', icon: CalendarRange }
+    { id: 'timeline', label: 'Timeline', icon: CalendarRange },
+    { id: 'history', label: 'Room History', icon: History, badge: historyRoomsCount }
   ];
 
   const handleNavClick = (id) => {
@@ -103,25 +107,26 @@ export default function LeftSidebar({
                   type="button"
                   onClick={() => handleNavClick(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-semibold ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-md text-xs font-semibold ${
                     isActive
                       ? 'bg-subtle text-ink'
                       : 'text-ink-secondary hover:text-ink hover:bg-subtle/60'
                   }`}
                 >
-                  {isActive && (
-                    <span
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-launchpad-olive dark:text-launchpad-lime' : 'text-ink-muted'
+                      }`}
                       aria-hidden="true"
-                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-launchpad-olive dark:bg-launchpad-lime"
                     />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span className="font-mono text-xs tabular-nums px-1.5 py-0.5 rounded bg-surface text-ink-secondary border border-line shrink-0">
+                      {item.badge}
+                    </span>
                   )}
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      isActive ? 'text-launchpad-olive dark:text-launchpad-lime' : 'text-ink-muted'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -134,22 +139,24 @@ export default function LeftSidebar({
             Controls
           </div>
           <div className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                onOpenCalendarSettings();
-                if (onCloseMobile) onCloseMobile();
-              }}
-              className="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-subtle/60"
-            >
-              <span className="flex items-center gap-2.5">
-                <Settings2 className="w-4 h-4 shrink-0 text-ink-muted" aria-hidden="true" />
-                <span>Calendar Feeds</span>
-              </span>
-              <span className="font-mono text-xs tabular-nums px-1.5 py-0.5 rounded bg-subtle text-ink border border-line">
-                {linkedRoomsCount}
-              </span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCalendarSettings();
+                  if (onCloseMobile) onCloseMobile();
+                }}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-semibold text-ink-secondary hover:text-ink hover:bg-subtle/60"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Settings2 className="w-4 h-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                  <span>Calendar Feeds</span>
+                </span>
+                <span className="font-mono text-xs tabular-nums px-1.5 py-0.5 rounded bg-subtle text-ink border border-line">
+                  {linkedRoomsCount}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -210,19 +217,16 @@ export default function LeftSidebar({
         </div>
       </div>
 
-      {/* Staff Profile & Sign Out */}
+      {/* Account Profile & Sign Out */}
       {currentUser && (
         <div className="pt-3.5 border-t border-line space-y-2">
           <div className="flex items-center gap-2.5 px-2 py-1">
             <div className="h-8 w-8 rounded-md bg-subtle border border-line text-ink font-mono font-bold flex items-center justify-center text-xs shrink-0">
-              {currentUser.avatar || 'S'}
+              {currentUser.avatar || 'A'}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-ink truncate">
-                {currentUser.name || currentUser.username}
-              </div>
-              <div className="text-xs text-ink-muted truncate">
-                {currentUser.role || 'Staff'}
+              <div className="text-xs font-bold tracking-wide text-ink truncate">
+                {currentUser.name || 'Admin'}
               </div>
             </div>
           </div>

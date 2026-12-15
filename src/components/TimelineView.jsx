@@ -5,7 +5,8 @@ import { getRoomTimeDetails } from '../utils/timeUtils';
 const PREFERRED_FLOOR_ORDER = [
   'Launchpad Coworking (LP1)',
   'Launchpad Suite (LP3)',
-  'LPOG (One Griffinstone)'
+  'LPOG (One Griffinstone)',
+  'Team Launchpad'
 ];
 
 const ROOM_CODE_ORDER = [

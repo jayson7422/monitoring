@@ -66,8 +66,8 @@ export function getRoomTimeDetails(room, currentTime) {
 
   const isClientLate = !meetingStarted && current >= start;
   const isOverdue = remainingSecondsTotal <= 0;
-  const isCritical10 = remainingMinutes < 10 && remainingSecondsTotal > 0;
-  const isWarning30 = remainingMinutes < 30 && remainingMinutes >= 10 && remainingSecondsTotal > 0;
+  const isCritical10 = remainingSecondsTotal > 0 && remainingSecondsTotal <= 10 * 60;
+  const isWarning30 = remainingSecondsTotal > 10 * 60 && remainingSecondsTotal <= 30 * 60;
 
   let status = 'occupied';
   let statusLabel = 'In Use';

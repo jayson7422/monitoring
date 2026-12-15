@@ -39,8 +39,8 @@ export default function WarningBanner({
         const isCritical = timeDetails.isCritical10 || timeDetails.isOverdue;
 
         const containerClasses = isCritical
-          ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/80 border-l-rose-600 dark:border-l-rose-400'
-          : 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/80 border-l-amber-600 dark:border-l-amber-400';
+          ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/80'
+          : 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/80';
 
         const tagClasses = isCritical
           ? 'bg-rose-600 text-white'
@@ -50,7 +50,7 @@ export default function WarningBanner({
           <div
             key={room.id}
             role="status"
-            className={`rounded-md border border-l-[3px] px-4 py-3 ${containerClasses} flex flex-col md:flex-row items-start md:items-center justify-between gap-3`}
+            className={`rounded-md border px-4 py-3 ${containerClasses} flex flex-col md:flex-row items-start md:items-center justify-between gap-3`}
           >
             <div className="flex items-start gap-3 min-w-0">
               {isCritical ? (

@@ -21,6 +21,7 @@ export default function RightSidebar({
   todayDateStr,
   onSyncNow,
   isSyncing,
+  isAdmin = false,
   onOpenCalendarSettings,
   totalRooms,
   occupiedCount,
@@ -102,7 +103,7 @@ export default function RightSidebar({
           )}
 
           {/* Sync Actions */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className={`grid gap-2 ${isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <button
               type="button"
               onClick={onSyncNow}
@@ -113,14 +114,16 @@ export default function RightSidebar({
               <span>{isSyncing ? 'Syncing' : 'Refresh'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenCalendarSettings}
-              className="py-2 px-3 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] inline-flex items-center justify-center gap-1.5"
-            >
-              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Feeds</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenCalendarSettings}
+                className="py-2 px-3 rounded-md bg-launchpad-lime hover:bg-launchpad-lime-hover text-launchpad-lime-ink font-bold text-xs border border-[#aebf22] inline-flex items-center justify-center gap-1.5"
+              >
+                <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Feeds</span>
+              </button>
+            )}
           </div>
         </section>
 

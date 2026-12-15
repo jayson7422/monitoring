@@ -121,12 +121,12 @@ export default function RoomDetailsModal({
             {isBooked ? (
               <section
                 aria-label="Active session"
-                className={`rounded-md p-4 border border-l-[3px] ${
+                className={`rounded-md p-4 border ${
                   timeDetails.isClientLate || timeDetails.isCritical10 || timeDetails.isOverdue
-                    ? 'bg-rose-50/60 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800 border-l-rose-600 dark:border-l-rose-400'
+                    ? 'bg-rose-50/60 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800'
                     : timeDetails.isWarning30
-                    ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800 border-l-amber-600 dark:border-l-amber-400'
-                    : 'bg-elevated border-line border-l-sky-600 dark:border-l-sky-400'
+                    ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800'
+                    : 'bg-elevated border-line'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-2.5">
@@ -233,7 +233,7 @@ export default function RoomDetailsModal({
                 </div>
               </section>
             ) : (
-              <div className="rounded-md p-4 bg-elevated border border-line border-l-[3px] border-l-launchpad-olive dark:border-l-launchpad-lime flex items-start gap-3">
+              <div className="rounded-md p-4 bg-elevated border border-line flex items-start gap-3">
                 <CheckCircle2 className="w-4 h-4 text-launchpad-olive dark:text-launchpad-lime shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <h2 className="text-sm font-bold text-ink">Room is Vacant</h2>
@@ -244,19 +244,19 @@ export default function RoomDetailsModal({
               </div>
             )}
 
-            {/* Linked Calendar Feed Bar */}
-            <div className="p-3.5 rounded-md bg-elevated border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="font-mono text-xs uppercase tracking-wider text-ink-muted">
-                  Linked Calendar Feed
+            {/* Linked Calendar Feed Bar (Admin only) */}
+            {onOpenCalendarSettings && (
+              <div className="p-3.5 rounded-md bg-elevated border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-xs uppercase tracking-wider text-ink-muted">
+                    Linked Calendar Feed
+                  </div>
+                  <div className="text-xs font-mono text-ink mt-0.5 [overflow-wrap:anywhere]">
+                    {room.googleCalendarUrl || 'Configured via server Secret ICS'}
+                  </div>
                 </div>
-                <div className="text-xs font-mono text-ink mt-0.5 [overflow-wrap:anywhere]">
-                  {room.googleCalendarUrl || 'Configured via server Secret ICS'}
-                </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {onOpenCalendarSettings && (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={onOpenCalendarSettings}
@@ -265,20 +265,20 @@ export default function RoomDetailsModal({
                     <Settings2 className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
                     <span>Edit Feed</span>
                   </button>
-                )}
-                {room.googleCalendarUrl && (
-                  <a
-                    href={getGoogleCalendarViewUrl(room.googleCalendarUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-md bg-ink text-canvas dark:bg-launchpad-lime dark:text-launchpad-lime-ink text-xs font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <span>Calendar</span>
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  </a>
-                )}
+                  {room.googleCalendarUrl && (
+                    <a
+                      href={getGoogleCalendarViewUrl(room.googleCalendarUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-md bg-ink text-canvas dark:bg-launchpad-lime dark:text-launchpad-lime-ink text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <span>Calendar</span>
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Upcoming / Scheduled Calendar Events */}
             <section className="space-y-2.5">
@@ -313,48 +313,6 @@ export default function RoomDetailsModal({
               ) : (
                 <p className="text-xs text-ink-muted py-1">
                   No further events scheduled for this date.
-                </p>
-              )}
-            </section>
-
-            {/* Rental History */}
-            <section className="space-y-2.5">
-              <h2 className="text-xs font-mono uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Rental History ({room.sessionHistory?.length || 0})</span>
-              </h2>
-
-              {room.sessionHistory && room.sessionHistory.length > 0 ? (
-                <ul className="border border-line rounded-md divide-y divide-line max-h-56 overflow-y-auto">
-                  {room.sessionHistory.slice(0, 15).map((entry) => {
-                    const start = new Date(entry.actualStart);
-                    const end = new Date(entry.actualEnd);
-                    return (
-                      <li
-                        key={entry.id}
-                        className="px-3.5 py-2.5 bg-surface flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-ink truncate">{entry.title || entry.company}</div>
-                          <div className="text-ink-muted truncate">
-                            {start.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} · Host: {entry.organizer}
-                          </div>
-                        </div>
-                        <div className="text-right font-mono tabular-nums shrink-0">
-                          <div className="font-semibold text-ink-secondary">
-                            {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </div>
-                          <div className="text-ink-muted">
-                            {entry.durationMinutes} min
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="text-xs text-ink-muted py-1">
-                  No completed rentals recorded for this room yet.
                 </p>
               )}
             </section>

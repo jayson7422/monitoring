@@ -10,8 +10,13 @@ import {
 import LaunchpadLogo from './LaunchpadLogo';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 
+const USERNAME_TO_AUTH_EMAIL = {
+  Admin: 'adminmonitoring@launchpadcoworkingph.com',
+  Staff: 'staffmonitoring@launchpadcoworkingph.com'
+};
+
 export default function LoginView({ onLogin, theme, setTheme }) {
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -37,12 +42,12 @@ export default function LoginView({ onLogin, theme, setTheme }) {
       return;
     }
 
-    const cleanEmail = email.trim();
-    if (!cleanEmail) {
+    const cleanUsername = username.trim();
+    if (!cleanUsername) {
       setFieldErrors({
         user: true,
         pass: false,
-        message: 'Enter your staff email address.'
+        message: 'Enter your username.'
       });
       return;
     }
@@ -56,10 +61,20 @@ export default function LoginView({ onLogin, theme, setTheme }) {
       return;
     }
 
+    const mappedEmail = USERNAME_TO_AUTH_EMAIL[cleanUsername];
+    if (!mappedEmail) {
+      setFieldErrors({
+        user: true,
+        pass: true,
+        message: 'Invalid username or password.'
+      });
+      return;
+    }
+
     setIsLoading(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
+        email: mappedEmail,
         password
       });
 
@@ -67,7 +82,7 @@ export default function LoginView({ onLogin, theme, setTheme }) {
         setFieldErrors({
           user: true,
           pass: true,
-          message: error.message || 'Invalid email or password.'
+          message: 'Invalid username or password.'
         });
         return;
       }
@@ -198,13 +213,13 @@ export default function LoginView({ onLogin, theme, setTheme }) {
           <div className="w-full max-w-sm">
             <div className="mb-8">
               <p className="text-xs font-mono uppercase tracking-wider text-ink-muted mb-2">
-                Staff Portal
+                Access Portal
               </p>
               <h2 className="text-2xl font-bold tracking-tight text-ink">
                 Sign in to monitor rooms
               </h2>
               <p className="text-sm text-ink-secondary mt-1.5">
-                Use your authorized Launchpad staff credentials.
+                Use your authorized Launchpad credentials.
               </p>
             </div>
 
@@ -212,7 +227,7 @@ export default function LoginView({ onLogin, theme, setTheme }) {
               <div
                 id="login-error"
                 role="alert"
-                className="mb-6 p-3.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 border-l-[3px] border-l-rose-600 dark:border-l-rose-400 text-rose-900 dark:text-rose-200 text-xs flex items-start gap-2.5"
+                className="mb-6 p-3.5 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs flex items-start gap-2.5"
               >
                 <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span className="font-medium leading-relaxed">{fieldErrors.message}</span>
@@ -222,23 +237,23 @@ export default function LoginView({ onLogin, theme, setTheme }) {
             <form onSubmit={handleFormSubmit} className="space-y-5" noValidate>
               <div>
                 <label
-                  htmlFor="staff-email"
+                  htmlFor="admin-username"
                   className="block text-xs font-semibold text-ink mb-1.5"
                 >
-                  Staff email
+                  Username
                 </label>
                 <input
-                  id="staff-email"
-                  name="email"
-                  type="email"
-                  value={email}
+                  id="admin-username"
+                  name="username"
+                  type="text"
+                  value={username}
                   onChange={(e) => {
-                    setEmail(e.target.value);
+                    setUsername(e.target.value);
                     if (fieldErrors.user || fieldErrors.message) {
                       setFieldErrors(prev => ({ ...prev, user: false, message: '' }));
                     }
                   }}
-                  placeholder="staff@launchpadcoworkingph.com"
+                  placeholder="Admin or Staff"
                   autoComplete="username"
                   spellCheck={false}
                   enterKeyHint="next"
